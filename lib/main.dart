@@ -923,8 +923,13 @@ class _WifiState extends State<WifiPage> with SectionState {
       if (!_has('ssid')) 'اسم الشبكة',
       if (!_has('pass')) 'كلمة السر',
       if (!_has('maxsta')) 'حد الأجهزة',
+      if (!_has('channel')) 'القناة الحالية',
     ];
     final sb = StringBuffer('📶 إعدادات الواي فاي\n\n');
+    if (_has('channel')) {
+      final cur = fields['القناة (0 أو auto = تلقائي)']?.text.trim() ?? '';
+      sb.writeln('📡 القناة الحالية: ${cur == '0' || cur.toLowerCase() == 'auto' ? 'تلقائي' : cur}\n');
+    }
     sb.writeln(pretty(client.wifiObj));
     if (missing.isNotEmpty) {
       sb.writeln('\n⚠️ الراوتر ما بعتش: ${missing.join('، ')} في الردود اللي وصلتنا، '
@@ -980,7 +985,34 @@ class _WifiState extends State<WifiPage> with SectionState {
     }
   }
   @override Widget build(BuildContext context) => body('📶 إعدادات الواي فاي', [
-    for (final e in fields.entries) ...[
+    if (keys.containsKey('channel')) ...[
+      const Text('📡 تبديل القناة', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8),
+      DropdownButtonFormField<String>(
+        value: () {
+          final cur = fields['القناة (0 أو auto = تلقائي)']?.text.trim() ?? '0';
+          final n = int.tryParse(cur);
+          return (n != null && n >= 1 && n <= 13) ? '$n' : '0';
+        }(),
+        decoration: const InputDecoration(labelText: 'القناة'),
+        items: [
+          const DropdownMenuItem(value: '0', child: Text('تلقائي (الراوتر يختار)')),
+          for (var i = 1; i <= 13; i++)
+            DropdownMenuItem(value: '$i', child: Text('قناة $i')),
+        ],
+        onChanged: (v) {
+          if (v != null) {
+            fields['القناة (0 أو auto = تلقائي)']?.text = v;
+            setState(() {});
+          }
+        },
+      ),
+      const SizedBox(height: 12),
+      const Text('اختار القناة وبعدين دوس «حفظ إعدادات الواي فاي» تحت.',
+          style: TextStyle(color: brown)),
+      const SizedBox(height: 12),
+    ],
+    for (final e in fields.entries.where((e) => e.key != 'القناة (0 أو auto = تلقائي)')) ...[
       TextField(controller: e.value, decoration: InputDecoration(labelText: e.key)),
       const SizedBox(height: 12),
     ],
