@@ -78,8 +78,15 @@ class RouterClient {
   static const rebootEps = ['/api/system/reboot','/api/system/restart','/api/ntwk/reboot','/api/system/device_reboot','/api/system/reset'];
 
   HttpClient _client() {
-    final c = HttpClient();
-    c.connectionTimeout = const Duration(seconds: 12);
+    // The DG8045 hangs on a TLS 1.3 ClientHello and needs legacy
+    // renegotiation (the Java version worked by forcing TLSv1.2).
+    final ctx = SecurityContext()
+      ..minimumTlsProtocolVersion = TlsProtocolVersion.tls1_2
+      ..allowLegacyUnsafeRenegotiation = true;
+    ctx.setAlpnProtocols(['http/1.1'], false);
+    final c = HttpClient(context: ctx);
+    c.connectionTimeout = const Duration(seconds: 30);
+    c.autoUncompress = false;
     // Accept the router's self-signed certificate only for the router address.
     c.badCertificateCallback = (cert, host, port) => host == addr;
     return c;
@@ -88,7 +95,10 @@ class RouterClient {
   Future<String> http(String method, String path, {String? body, String? ctype}) async {
     final client = _client();
     try {
-      final req = await client.openUrl(method, Uri.parse(base + path));
+      final req = await client.openUrl(method, Uri.parse(base + path))
+          .timeout(const Duration(seconds: 30));
+      req.persistentConnection = false;
+      req.headers.set('Connection', 'close');
       req.headers.set('User-Agent', 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36');
       req.headers.set('Referer', '$base/html/advance.html');
       req.headers.set('Accept', 'application/json, text/javascript, */*; q=0.01');
@@ -99,7 +109,7 @@ class RouterClient {
         req.headers.set('Content-Type', ctype ?? 'application/json');
         req.add(utf8.encode(body));
       }
-      final resp = await req.close().timeout(const Duration(seconds: 12));
+      final resp = await req.close().timeout(const Duration(seconds: 30));
       // Merge every Set-Cookie by name; never let one reply wipe the session.
       for (final sc in resp.headers['set-cookie'] ?? const <String>[]) {
         final pair = sc.split(';').first.trim();
@@ -110,7 +120,8 @@ class RouterClient {
           if (val.isNotEmpty && val.toLowerCase() != 'deleted') cookieJar[name] = val;
         }
       }
-      final bytes = await resp.fold<List<int>>([], (a, b) => a..addAll(b));
+      final bytes = await resp.fold<List<int>>([], (a, b) => a..addAll(b))
+          .timeout(const Duration(seconds: 30));
       var data = bytes;
       if (data.length > 2 && data[0] == 0x1F && data[1] == 0x8B) {
         try { data = gzip.decode(data); } catch (_) {}
@@ -177,7 +188,23 @@ class RouterClient {
 
   Future<String> login(String address, String user, String pass) async {
     addr = address;
-    base = 'https://$address';
+    try {
+      return await _loginWith('https://$address', user, pass);
+    } on TimeoutException {
+      // Fall back to plain http; the router redirects to https itself.
+      cookieJar.clear();
+      return _loginWith('http://$address', user, pass);
+    } on SocketException {
+      cookieJar.clear();
+      return _loginWith('http://$address', user, pass);
+    } on HandshakeException {
+      cookieJar.clear();
+      return _loginWith('http://$address', user, pass);
+    }
+  }
+
+  Future<String> _loginWith(String baseUrl, String user, String pass) async {
+    base = baseUrl;
     final page = await http('GET', '/');
     final csrfParam = meta(page, 'csrf_param');
     final csrfToken = meta(page, 'csrf_token');
@@ -340,6 +367,9 @@ class RouterClient {
   }
 
   String shortErr(Object ex) {
+    if (ex is TimeoutException) return 'الراوتر ما ردش في الوقت المناسب، جرّب تاني';
+    if (ex is HandshakeException) return 'مشكلة في الاتصال الآمن بالراوتر';
+    if (ex is SocketException) return 'مش قادر أوصل للراوتر على الشبكة';
     var m = ex.toString().replaceFirst('Exception: ', '');
     return m.length > 60 ? m.substring(0, 60) : m;
   }
@@ -527,7 +557,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   final client = RouterClient();
-  final addrC = TextEditingController(text: '192.168.1.1');
+  static const routerAddr = '192.168.1.1';
   final userC = TextEditingController(text: 'admin');
   final passC = TextEditingController();
   bool remember = false, busy = false;
@@ -542,7 +572,6 @@ class _HomePageState extends State<HomePage> {
   Future<void> _loadPrefs() async {
     final p = await SharedPreferences.getInstance();
     setState(() {
-      addrC.text = p.getString('addr') ?? '192.168.1.1';
       userC.text = p.getString('user') ?? 'admin';
       remember = p.getBool('remember') ?? false;
       if (remember) passC.text = p.getString('pass') ?? '';
@@ -550,13 +579,13 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _login() async {
-    final addr = addrC.text.trim(), user = userC.text.trim(), pass = passC.text;
-    if (addr.isEmpty || user.isEmpty || pass.isEmpty) {
-      setState(() => status = 'اكتب عنوان الراوتر واسم المستخدم وكلمة السر الأول');
+    const addr = routerAddr;
+    final user = userC.text.trim(), pass = passC.text;
+    if (user.isEmpty || pass.isEmpty) {
+      setState(() => status = 'اكتب اسم المستخدم وكلمة السر الأول');
       return;
     }
     final p = await SharedPreferences.getInstance();
-    await p.setString('addr', addr);
     await p.setString('user', user);
     await p.setBool('remember', remember);
     if (remember) { await p.setString('pass', pass); } else { await p.remove('pass'); }
@@ -572,7 +601,7 @@ class _HomePageState extends State<HomePage> {
       }
     } catch (ex) {
       setState(() => status =
-          'مش قادر أوصل للراوتر. اتأكد إنك على واي فاي البيت والعنوان صح.\n(${client.shortErr(ex)})');
+          'مش قادر أوصل للراوتر. اتأكد إنك على واي فاي البيت.\n(${client.shortErr(ex)})');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -606,8 +635,6 @@ class _HomePageState extends State<HomePage> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 const Text('تسجيل الدخول على الراوتر', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 16),
-                TextField(controller: addrC, decoration: const InputDecoration(labelText: 'عنوان الراوتر')),
-                const SizedBox(height: 12),
                 TextField(controller: userC, decoration: const InputDecoration(labelText: 'اسم المستخدم')),
                 const SizedBox(height: 12),
                 TextField(controller: passC, obscureText: true,
