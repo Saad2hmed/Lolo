@@ -10,6 +10,9 @@ void main() => runApp(const ShabaktyApp());
 const brown = Color(0xFF6D4C41);
 const brownDark = Color(0xFF4E342E);
 const cream = Color(0xFFFFF8F0);
+const gold = Color(0xFFC9A227);
+const goldSoft = Color(0xFFF3E5C3);
+const ink = Color(0xFF2E211C);
 
 class ShabaktyApp extends StatelessWidget {
   const ShabaktyApp({super.key});
@@ -20,16 +23,34 @@ class ShabaktyApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: brown, surface: cream),
+        colorScheme: ColorScheme.fromSeed(seedColor: brown, surface: cream,
+            primary: brown, secondary: gold),
         scaffoldBackgroundColor: cream,
-        appBarTheme: const AppBarTheme(backgroundColor: brownDark, foregroundColor: Colors.white),
-        cardTheme: CardThemeData(elevation: 2, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+        appBarTheme: const AppBarTheme(backgroundColor: brownDark,
+            foregroundColor: Colors.white, centerTitle: true, elevation: 0,
+            titleTextStyle: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white)),
+        cardTheme: CardThemeData(elevation: 1, color: Colors.white,
+            shadowColor: brown.withValues(alpha: 0.15),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20),
+                side: const BorderSide(color: goldSoft, width: 1))),
         filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
-          backgroundColor: brown, minimumSize: const Size.fromHeight(56),
+          backgroundColor: brown, foregroundColor: Colors.white,
+          minimumSize: const Size.fromHeight(56),
           textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)))),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)))),
         inputDecorationTheme: InputDecorationTheme(
-          filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14))),
+          filled: true, fillColor: Colors.white,
+          labelStyle: const TextStyle(color: brown),
+          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: gold, width: 2)),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: goldSoft))),
+        textTheme: const TextTheme(
+          titleLarge: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: ink),
+          titleMedium: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: ink),
+          bodyMedium: TextStyle(fontSize: 16, color: ink, height: 1.5)),
+        progressIndicatorTheme: const ProgressIndicatorThemeData(color: gold),
+        dividerTheme: const DividerThemeData(color: goldSoft),
       ),
       home: const Directionality(textDirection: TextDirection.rtl, child: HomePage()),
     );
@@ -672,7 +693,7 @@ class _HomePageState extends State<HomePage> {
             Card(child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const Text('تسجيل الدخول على الراوتر', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                const Row(children: [Icon(Icons.router, color: gold, size: 32), SizedBox(width: 10), Text('تسجيل الدخول على الراوتر', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: ink))]),
                 const SizedBox(height: 16),
                 TextField(controller: userC, decoration: const InputDecoration(labelText: 'اسم المستخدم')),
                 const SizedBox(height: 12),
@@ -689,8 +710,8 @@ class _HomePageState extends State<HomePage> {
             const Text('لازم موبايلك يكون متصل بواي فاي البيت عشان التطبيق يوصل للراوتر.',
                 textAlign: TextAlign.center),
           ] else ...[
-            Card(color: Colors.green.shade50, child: const ListTile(
-              leading: Icon(Icons.check_circle, color: Colors.green, size: 32),
+            Card(color: goldSoft, child: const ListTile(
+              leading: Icon(Icons.check_circle, color: brownDark, size: 32),
               title: Text('الاتصال تم ✅', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
               subtitle: Text('اختار قسم للتحكم في شبكتك'),
             )),
@@ -701,14 +722,17 @@ class _HomePageState extends State<HomePage> {
               children: [
                 for (final s in sections)
                   Card(child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(20),
                     onTap: () => _open(s.$4),
-                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      Icon(s.$1, size: 44, color: s.$3),
-                      const SizedBox(height: 8),
-                      Text(s.$2, textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-                    ]),
+                    child: Padding(padding: const EdgeInsets.all(12),
+                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        Container(width: 64, height: 64,
+                          decoration: const BoxDecoration(color: goldSoft, shape: BoxShape.circle),
+                          child: Icon(s.$1, size: 34, color: brownDark)),
+                        const SizedBox(height: 12),
+                        Text(s.$2, textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: ink)),
+                      ])),
                   )),
               ],
             ),
@@ -748,7 +772,7 @@ mixin SectionState<T extends SectionPage> on State<T> {
 
   void setInfo(String s) { if (mounted) setState(() { info = s; loading = false; }); }
   void sectionError(String title) => setInfo(
-      '$title\n\nلسه مش قادرين نوصل لخدمة القسم ده في راوترك.\n'
+      '$title\n\n⚠️ لسه مش قادرين نوصل لخدمة القسم ده في راوترك.\n'
       'افتح قسم «التشخيص» وابعت سكرين شوت من فوق، وهنصلحها.');
 
   Widget body(String title, List<Widget> children) {
