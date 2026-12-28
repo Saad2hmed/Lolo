@@ -35,10 +35,10 @@ ThemeData shabaktyTheme(Brightness b) {
     appBarTheme: const AppBarTheme(backgroundColor: brownDark,
         foregroundColor: Colors.white, centerTitle: true, elevation: 0,
         titleTextStyle: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white)),
-    cardTheme: CardThemeData(elevation: 1,
+    cardTheme: CardThemeData(elevation: 2,
         color: dark ? const Color(0xFF2A1E17) : Colors.white,
         shadowColor: brown.withValues(alpha: 0.15),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24),
             side: BorderSide(color: dark ? brown : goldSoft, width: 1))),
     filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
       backgroundColor: brown, foregroundColor: Colors.white,
@@ -138,8 +138,10 @@ class RouterClient {
   // router interface files, so they stay empty until deep discovery finds one.
   static const dslEps = <String>[];
   static const trafficEps = <String>[];
-  static const dnsEps = <String>[];
-  static const rebootEps = <String>[];
+  // DNS and reboot already work on Saad's router with these routes:
+  // keep them exactly as they were, do not "clean" them away.
+  static const dnsEps = ['/api/ntwk/dns','/api/ntwk/dhcp_server','/api/ntwk/dhcp','/api/ntwk/lan_dns','/api/ntwk/dns_server','/api/system/dns'];
+  static const rebootEps = ['/api/system/reboot','/api/system/restart','/api/ntwk/reboot','/api/system/device_reboot','/api/system/reset'];
 
   HttpClient _client() {
     // The DG8045 hangs on a TLS 1.3 ClientHello and needs legacy
@@ -716,7 +718,15 @@ class _HomePageState extends State<HomePage> {
     ];
     return Scaffold(
       appBar: AppBar(
-        toolbarHeight: 92,
+        toolbarHeight: 104,
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [brownDark, brown, gold],
+              begin: Alignment.topRight, end: Alignment.bottomLeft),
+            borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+          ),
+        ),
         shape: const RoundedRectangleBorder(
             borderRadius: BorderRadius.vertical(bottom: Radius.circular(28))),
         title: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -768,10 +778,11 @@ class _HomePageState extends State<HomePage> {
             for (final sec in sections) ...[
               Card(child: InkWell(borderRadius: BorderRadius.circular(20),
                 onTap: () => _open(sec.$4),
-                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
                   child: Row(children: [
                     Container(width: 58, height: 58,
-                      decoration: const BoxDecoration(color: goldSoft, shape: BoxShape.circle),
+                      decoration: BoxDecoration(color: goldSoft, shape: BoxShape.circle,
+                        border: Border.all(color: gold, width: 1.5)),
                       child: Icon(sec.$1, size: 30, color: brownDark)),
                     const SizedBox(width: 16),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1421,7 +1432,7 @@ class _RebootState extends State<RebootPage> with SectionState {
     if (!await confirmDialog(context, 'إعادة تشغيل الراوتر',
         'النت هيفصل دقايق لحد ما الراوتر يرجع يشتغل. متأكد؟')) return;
     setState(() => loading = true);
-    final eps = <String>[]; // discovered reboot route only, no guessing
+    final eps = <String>[...RouterClient.rebootEps]; // working routes, keep as-is
     for (final d in client.discoveredApis) {
       final low = d.toLowerCase();
       if ((low.contains('reboot') || low.contains('restart')) && !eps.contains(d)) eps.add(d);
