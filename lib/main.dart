@@ -883,19 +883,22 @@ class _WifiState extends State<WifiPage> with SectionState {
       _addField('اسم الشبكة (SSID)', 'ssid', ['ssid']);
       _addField('كلمة سر الواي فاي', 'pass',
           ['password', 'psk', 'passphrase', 'wifikey', 'wpakey', 'key']);
-      _addField('القناة (0 أو auto = تلقائي)', 'channel', ['channel']);
+      _addField('القناة (0 أو auto = تلقائي)', 'channel',
+          ['currentchannel', 'channelnum', 'channum', 'channel']);
       _addField('قوة الإشارة', 'power', ['txpower', 'power', 'signal', 'strength']);
       _addField('حد الأجهزة المتصلة', 'maxsta',
           ['maxstation', 'maxsta', 'maxclient', 'maxuser', 'maxassoc',
            'stationnum', 'accessnumber', 'maxnumber', 'limitnumber']);
-      _addField('تحديد سرعة الواي فاي', 'rate',
-          ['ratelimit', 'bandwidth', 'speedlimit', 'maxrate']);
+      _addField('حد سرعة الواي فاي (ميجابت/ثانية)', 'rate',
+          ['ratelimit', 'speedlimit', 'bandwidthlimit', 'maxrate',
+           'limitrate', 'wlanrate', 'bandwidth']);
     }
     addAll();
     // SSID / password / device limit may live on another real wlan service.
     // Extract routes from the router interface files once, then merge any
     // wlan route that answers. No guessed paths, no 404 wall.
-    if (!_has('ssid') || !_has('pass') || !_has('maxsta')) {
+    if (!_has('ssid') || !_has('pass') || !_has('maxsta') ||
+        !_has('channel') || !_has('rate')) {
       if (!client.discoveryDone) await client.discoverApis();
       final routes = client.discoveredApis.where((e) {
         final l = e.toLowerCase();
@@ -903,7 +906,8 @@ class _WifiState extends State<WifiPage> with SectionState {
             e != client.wifiEp && !client.failedEps.contains(e);
       }).take(8).toList();
       for (final ep in routes) {
-        if (_has('ssid') && _has('pass') && _has('maxsta')) break;
+        if (_has('ssid') && _has('pass') && _has('maxsta') &&
+            _has('channel') && _has('rate')) break;
         try {
           final resp = await client.http('GET', ep, timeoutSec: 5);
           final data = client.parseAny(resp);
@@ -995,7 +999,34 @@ class _WifiState extends State<WifiPage> with SectionState {
       setInfo('حصلت مشكلة في الحفظ: ${client.shortErr(ex)}');
     }
   }
+  String get _curChannel {
+    final cur = fields['القناة (0 أو auto = تلقائي)']?.text.trim() ?? '';
+    if (cur.isEmpty) return 'مش ظاهرة من الراوتر';
+    return (cur == '0' || cur.toLowerCase() == 'auto') ? 'تلقائي' : 'قناة $cur';
+  }
   @override Widget build(BuildContext context) => body('📶 إعدادات الواي فاي', [
+    Card(
+      color: Theme.of(context).colorScheme.primaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(children: [
+          const Icon(Icons.router, size: 36),
+          const SizedBox(width: 12),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('أنت على قناة', style: TextStyle(fontSize: 14)),
+            Text(_curChannel,
+                style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold)),
+          ]),
+        ]),
+      ),
+    ),
+    const SizedBox(height: 12),
+    if (!keys.containsKey('channel')) ...[
+      const Text('⚠️ الراوتر ما بعتش القناة الحالية في ردوده لحد دلوقتي. '
+          'دوس «فحص عميق» تحت عشان نستخرجها من خدمات الواي فاي الحقيقية في الراوتر.',
+          style: TextStyle(color: brown)),
+      const SizedBox(height: 12),
+    ],
     if (keys.containsKey('channel')) ...[
       const Text('📡 تبديل القناة', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
       const SizedBox(height: 8),
@@ -1023,7 +1054,49 @@ class _WifiState extends State<WifiPage> with SectionState {
           style: TextStyle(color: brown)),
       const SizedBox(height: 12),
     ],
-    for (final e in fields.entries.where((e) => e.key != 'القناة (0 أو auto = تلقائي)')) ...[
+    if (keys.containsKey('rate')) ...[
+      const Text('🚦 حد سرعة الواي فاي (ميجابت/ثانية)',
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8),
+      DropdownButtonFormField<String>(
+        value: () {
+          final cur = fields['حد سرعة الواي فاي (ميجابت/ثانية)']?.text.trim() ?? '0';
+          const opts = ['0', '1', '2', '4', '6', '10', '20', '50'];
+          return opts.contains(cur) ? cur : '0';
+        }(),
+        decoration: const InputDecoration(labelText: 'الحد الأقصى للسرعة'),
+        items: const [
+          DropdownMenuItem(value: '0', child: Text('من غير حد (السرعة كاملة)')),
+          DropdownMenuItem(value: '1', child: Text('1 ميجابت')),
+          DropdownMenuItem(value: '2', child: Text('2 ميجابت')),
+          DropdownMenuItem(value: '4', child: Text('4 ميجابت')),
+          DropdownMenuItem(value: '6', child: Text('6 ميجابت')),
+          DropdownMenuItem(value: '10', child: Text('10 ميجابت')),
+          DropdownMenuItem(value: '20', child: Text('20 ميجابت')),
+          DropdownMenuItem(value: '50', child: Text('50 ميجابت')),
+        ],
+        onChanged: (v) {
+          if (v != null) {
+            fields['حد سرعة الواي فاي (ميجابت/ثانية)']?.text = v;
+            setState(() {});
+          }
+        },
+      ),
+      const SizedBox(height: 8),
+      const Text('اختار الحد وبعدين دوس «حفظ إعدادات الواي فاي» تحت. '
+          'لو الراوتر بيقيس بوحدة تانية، القيمة هتتطبق زي ما هي في خانته.',
+          style: TextStyle(color: brown)),
+      const SizedBox(height: 12),
+    ] else if (fields.isNotEmpty) ...[
+      const Text('🚦 حد سرعة الواي فاي بالميجابت: الراوتر ما بعتش خانة تحديد سرعة '
+          'في ردوده، فممكن يكون مش بيدعمها من الخدمات اللي وصلنا لها. '
+          'جرّب «فحص عميق» تحت، ولو لسه مش ظاهرة يبقى الراوتر مش بيدعمها هنا.',
+          style: TextStyle(color: brown)),
+      const SizedBox(height: 12),
+    ],
+    for (final e in fields.entries.where((e) =>
+        e.key != 'القناة (0 أو auto = تلقائي)' &&
+        e.key != 'حد سرعة الواي فاي (ميجابت/ثانية)')) ...[
       TextField(controller: e.value, decoration: InputDecoration(labelText: e.key)),
       const SizedBox(height: 12),
     ],
