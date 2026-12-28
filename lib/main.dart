@@ -779,6 +779,7 @@ class _HomePageState extends State<HomePage> {
                   ])))),
               const SizedBox(height: 12),
             ],
+          ],
           if (status.isNotEmpty) ...[
             const SizedBox(height: 16),
             Text(status, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16)),
