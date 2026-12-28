@@ -127,7 +127,6 @@ class RouterClient {
   // own interface files (deep discovery in Diagnostics), never from guessing
   // candidate paths, which only produced 404 noise and slow loads.
   static const confirmedEps = <String, String>{
-    'بيانات الراوتر': '/api/system/deviceinfo',
     'الشبكة المحلية': '/api/ntwk/lan_host',
     'الأجهزة المتصلة': '/api/system/HostInfo',
     'الواي فاي': '/api/ntwk/wlaneffect',
@@ -714,7 +713,6 @@ class _HomePageState extends State<HomePage> {
       (Icons.shield_outlined, 'حجب DNS', 'حماية وحجب المحتوى', DnsPage(client: client)),
       (Icons.settings_outlined, 'إعدادات الواي فاي', 'القناة واسم الشبكة', WifiPage(client: client)),
       (Icons.cable_outlined, 'معلومات خط DSL', 'حالة الخط والسرعة', DslPage(client: client)),
-      (Icons.router_outlined, 'بيانات الراوتر', 'الموديل والإصدار', InfoPage(client: client)),
       (Icons.restart_alt, 'إعادة تشغيل الراوتر', 'ريستارت عند الحاجة', RebootPage(client: client)),
       (Icons.speed, 'اختبار سرعة الشبكة', 'تنزيل ورفع وبينج', SpeedPage(client: client)),
       (Icons.monitor_heart_outlined, 'التشخيص', 'حالة الخدمات والمسارات', DiagPage(client: client)),
@@ -1938,39 +1936,6 @@ class _DnsState extends State<DnsPage> with SectionState {
       await _load();
     }, child: const Text('🔄 تحديث')),
   ]);
-}
-
-// ---- Router info ----
-class InfoPage extends SectionPage { const InfoPage({super.key, required super.client});
-  @override State<InfoPage> createState() => _InfoState(); }
-class _InfoState extends State<InfoPage> with SectionState {
-  @override void initState() { super.initState(); _load(); }
-  Future<void> _load() async {
-    if (client.cachedDev == null || client.cachedLan == null) await client.probeKnownGood();
-    final dev = client.cachedDev, lan = client.cachedLan;
-    if (dev == null || lan == null) {
-      setInfo('حصلت مشكلة وأنا بجيب البيانات:\ndeviceinfo: ${client.knownDev}\nlan_host: ${client.knownLan}');
-      return;
-    }
-    final sb = StringBuffer('📶 بيانات الراوتر\n');
-    sb.writeln('الموديل: ${dev['DeviceName'] ?? '-'}');
-    sb.writeln('إصدار النظام: ${dev['SoftwareVersion'] ?? '-'}');
-    final up = (dev['UpTime'] as num?)?.toInt() ?? 0;
-    if (up > 0) sb.writeln('شغال من: ${up ~/ 86400} يوم و${(up % 86400) ~/ 3600} ساعة');
-    sb.writeln('\n🏠 الشبكة المحلية');
-    void field(String name, String key) {
-      final v = '${lan[key] ?? ''}';
-      if (v.isNotEmpty) sb.writeln('$name: $v');
-    }
-    field('اسم الجهاز', 'DevName');
-    final ip = '${lan['FristIP'] ?? lan['FirstIP'] ?? ''}';
-    if (ip.isNotEmpty) sb.writeln('عنوان الراوتر: $ip');
-    field('قناع الشبكة', 'FirstMac');
-    field('اسم الشبكة المحلية', 'DomainName');
-    field('العنوان الفيزيائي MAC', 'MACAddress');
-    setInfo(sb.toString());
-  }
-  @override Widget build(BuildContext context) => body('📶 بيانات الراوتر', const []);
 }
 
 // ---- Reboot ----
