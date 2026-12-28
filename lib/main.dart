@@ -170,7 +170,21 @@ class RouterClient {
     'نبض الاتصال': '/api/system/heartbeat',
     'سجل الدخول': '/api/system/loginfo',
   };
-  static const wifiEps = ['/api/ntwk/wlaneffect/', '/api/ntwk/wlaneffect'];
+  // wlaneffect only returns {haseffective} on this firmware (confirmed in
+  // Saad's diagnostics), so real Wi-Fi services extracted from the router
+  // interface (wizard_wifi, wlan, wlan_access) are tried first, with and
+  // without trailing slash; wlaneffect stays last as a liveness check.
+  static const wifiEps = [
+    '/api/system/wizard_wifi',
+    '/api/system/wizard_wifi/',
+    '/api/ntwk/wlan',
+    '/api/ntwk/wlan/',
+    '/api/ntwk/wlan_access',
+    '/api/ntwk/wlan_access/',
+    '/api/ntwk/wlan_wds',
+    '/api/ntwk/wlaneffect/',
+    '/api/ntwk/wlaneffect'
+  ];
   static const deviceEps = ['/api/system/HostInfo'];
   // No confirmed route yet: these sections use only paths extracted from the
   // router interface files, so they stay empty until deep discovery finds one.
@@ -400,6 +414,9 @@ class RouterClient {
     }
   }
 
+  bool _isStub(dynamic data) =>
+      data is Map && data.length <= 1 && data.containsKey('haseffective');
+
   Future<bool> relogin() async {
     if (_relogging || sessionPass.isEmpty) return false;
     _relogging = true;
@@ -437,6 +454,12 @@ class RouterClient {
         p = p.substring(0, p.length - 1);
       }
       if (!p.startsWith('/')) p = '/$p';
+      // Language-bundle keys (Menu.wlan, wlan.enc.mode...) and doubled
+      // prefixes are not services; they flooded discovery with 200 junk
+      // routes and pushed the real ones out of the probe cap.
+      final seg = p.split('/');
+      if (p.contains('//') ||
+          seg.any((x) => x.contains('.') && !x.endsWith('.js'))) return;
       if (p.length > 5 && !p.contains('..')) {
         discoveredApis.add(p);
         if (source.isNotEmpty) discoveredSource.putIfAbsent(p, () => source);
@@ -517,7 +540,13 @@ class RouterClient {
         '/html/file_services_view.js',
         '/html/user_account_view.js',
         '/html/log_view.js',
-        '/html/cwmp_view.js'
+        '/html/cwmp_view.js',
+        // Real view code is served concatenated via atpscriptall_; the
+        // bare *_view.js paths return the 8630-byte login shell.
+        '/atpscriptall_/html/wlan_setup_view.js/html/wlan_access_view.js/html/landevices_view.js/html/network_security_view.js/html/device_mngt_view.js/html/diagnose_view.js/html/wan_setup_view.js',
+        '/lib/cat_liblayout.js.jgz',
+        '/js/wizard.js',
+        '/js/device_info.js'
       };
       final seen = <String>{};
       // Fetch interface files in parallel batches with short timeouts;
@@ -548,6 +577,14 @@ class RouterClient {
         for (final (path, code) in results) {
           if (code == null) continue;
           fetchedFiles.add('$path (${code.length})');
+          // Login shell (csrf metas, no view code): extracting from it
+          // only invents junk routes, so skip it and say so.
+          if (path != '/' &&
+              code.contains('csrf_param') &&
+              code.length < 12000) {
+            diag['ملف $path'] = '⚠️ صفحة دخول/هيكل، مش كود واجهة';
+            continue;
+          }
           extractApis(code, path);
           for (final m in RegExp(
                   r'''(?:src|href)="([^"]+)"|['"](/?(?:html|js|lang|lib)/[a-zA-Z0-9_/.-]+)['"]''')
@@ -630,8 +667,11 @@ class RouterClient {
             ep.contains('usbdevice')) continue;
         try {
           final resp = await http('GET', ep, timeoutSec: 5);
-          final data = parseAny(resp);
-          if (data != null && !isError(data)) {
+          var data = parseAny(resp);
+          if (data == null || isError(data) || _isStub(data)) {
+            data = await postRead(ep).catchError((_) => null);
+          }
+          if (data != null && !isError(data) && !_isStub(data)) {
             diag[ep] = '✅ رد بنجاح';
             successEps[ep] = '✅ رد بنجاح';
             failedEps.remove(ep);
@@ -658,6 +698,23 @@ class RouterClient {
       break;
     }
     return null;
+  }
+
+  /// Some ATP services only answer POST with csrf + empty data (the
+  /// Ember views read them that way); GET returns 404 or a stub.
+  Future<dynamic> postRead(String ep) async {
+    final page = await http('GET', '/', timeoutSec: 5);
+    final csrfParam = meta(page, 'csrf_param');
+    final csrfToken = meta(page, 'csrf_token');
+    final body = <String, dynamic>{'data': <String, dynamic>{}};
+    if (csrfParam != null)
+      body['csrf'] = {'csrf_param': csrfParam, 'csrf_token': csrfToken};
+    final resp = await http('POST', ep,
+        body: jsonEncode(body),
+        ctype: 'application/json;charset=UTF-8;enp',
+        timeoutSec: 5);
+    final data = parseAny(resp);
+    return (data != null && !isError(data)) ? data : null;
   }
 
   Future<String> writeTo(String ep, Map<String, dynamic> dataObj) async {
@@ -1764,9 +1821,14 @@ class _WifiState extends State<WifiPage> with SectionState {
   Future<bool> _tryRoute(String ep, {int timeoutSec = 3}) async {
     try {
       final resp = await client.http('GET', ep, timeoutSec: timeoutSec);
-      final data = client.parseAny(resp);
-      if (data == null || client.isError(data)) {
-        client.diag[ep] = '❌ رد غير صالح';
+      var data = client.parseAny(resp);
+      if (data == null || client.isError(data) || client._isStub(data)) {
+        // GET gave a stub (wlaneffect: haseffective only) or failed:
+        // ATP views often read via POST csrf + empty data.
+        data = await client.postRead(ep).catchError((_) => null);
+      }
+      if (data == null || client.isError(data) || client._isStub(data)) {
+        client.diag[ep] = '❌ رد غير صالح/فاضي';
         return false;
       }
       client.successEps[ep] = '✅ رد بنجاح';
@@ -1790,11 +1852,10 @@ class _WifiState extends State<WifiPage> with SectionState {
   /// soon as the core fields are complete.
   Future<bool> _tryRoutesParallel(List<String> routes) async {
     var anyHit = false;
-    for (var i = 0; i < routes.length; i += 6) {
+    // Sequential: parallel probing made this router drop replies.
+    for (final ep in routes) {
       if (_coreComplete) break;
-      final batch = routes.skip(i).take(6).toList();
-      final results = await Future.wait(batch.map((ep) => _tryRoute(ep)));
-      if (results.any((r) => r)) anyHit = true;
+      if (await _tryRoute(ep)) anyHit = true;
     }
     return anyHit;
   }
