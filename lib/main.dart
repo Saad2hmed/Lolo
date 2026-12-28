@@ -114,6 +114,7 @@ class RouterClient {
   final Map<String, String> cookieJar = {};
   String get cookie => cookieJar.entries.map((e) => '${e.key}=${e.value}').join('; ');
   final Map<String, String> diag = {};
+  final Map<String, List<String>> wifiKeysByRoute = {}; // route -> field names only, never values
   final Map<String, String> successEps = {};
   final Set<String> failedEps = {}; // skip known-bad paths on repeat loads
   final Map<String, Hit> hitCache = {};
@@ -1024,8 +1025,9 @@ class _WifiState extends State<WifiPage> with SectionState {
         ['password', 'psk', 'passphrase', 'presharedkey', 'wifikey',
          'wpakey', 'key'], ['index', 'length', 'type']),
     ('channel', 'القناة (0 أو auto = تلقائي)',
-        ['currentchannel', 'channelnum', 'channum', 'channel'],
-        ['width', 'auto', 'enable', 'inuse', 'list', 'available', 'band']),
+        ['currentchannel', 'channelinuse', 'operatingchannel', 'wlanchannel',
+         'wifichannel', 'channelnumber', 'channelnum', 'channum', 'channel', 'chan'],
+        ['width', 'enable', 'list', 'available', 'band', 'autochannel']),
     ('power', 'قوة الإشارة', ['txpower', 'power', 'signal', 'strength'],
         ['enable']),
     ('maxsta', 'حد الأجهزة المتصلة',
@@ -1050,6 +1052,11 @@ class _WifiState extends State<WifiPage> with SectionState {
           if (v == null || v is Map || v is List) continue;
           final lk = k.toLowerCase();
           if (exclude.any(lk.contains)) continue;
+          if (id == 'channel') {
+            final vs = '$v'.trim().toLowerCase();
+            final vn = int.tryParse(vs);
+            if (!(vs == 'auto' || (vn != null && vn >= 0 && vn <= 13))) continue;
+          }
           for (var i = 0; i < needles.length; i++) {
             final n = needles[i];
             int? score;
@@ -1092,6 +1099,10 @@ class _WifiState extends State<WifiPage> with SectionState {
       client.successEps[ep] = '✅ رد بنجاح';
       client.diag[ep] = '✅ رد بنجاح';
       client.failedEps.remove(ep);
+      final objs = <Map<String, dynamic>>[];
+      collectObjects(data, objs);
+      final names = <String>{for (final o in objs) ...o.keys}.toList()..sort();
+      client.wifiKeysByRoute[ep] = names;
       _absorb(data, ep);
       return true;
     } catch (ex) {
@@ -1118,12 +1129,16 @@ class _WifiState extends State<WifiPage> with SectionState {
         autoScanned = true;
         await client.discoverApis();
       }
-      final routes = client.discoveredApis.where((e) {
-        final l = e.toLowerCase();
-        return (l.contains('wlan') || l.contains('wifi') || l.contains('ssid')) &&
-            !RouterClient.wifiEps.contains(e) &&
-            !e.contains('logout') && !e.contains('user_login');
-      }).take(12).toList();
+      final all = client.discoveredApis.where((e) =>
+          !RouterClient.wifiEps.contains(e) &&
+          !e.contains('logout') && !e.contains('user_login') &&
+          !e.contains('usbdevice')).toList()
+        ..sort((a, b) {
+          int rank(String e) { final l = e.toLowerCase();
+            return (l.contains('wlan') || l.contains('wifi') || l.contains('ssid')) ? 0 : 1; }
+          return rank(a).compareTo(rank(b));
+        });
+      final routes = all.take(20).toList();
       for (final ep in routes) {
         if (_coreComplete) break;
         if (await _tryRoute(ep)) anyHit = true;
@@ -1699,16 +1714,18 @@ class _WeState extends State<WePage> with SectionState {
   final passC = TextEditingController();
   final codeC = TextEditingController();
   String? _captchaB64, _capToken, _landline;
-  bool _needCode = false, _hasSaved = false, _unlocked = false;
+  bool _needCode = false, _hasSaved = false, _unlocked = false, _busy = false;
+  String _status = '';
   final Map<String, String> _cookies = {};
 
   @override void initState() { super.initState(); _init(); }
 
+  void _say(String s) { if (mounted) setState(() { _status = s; loading = false; }); }
   Future<void> _init() async {
     final line = await _storage.read(key: 'we_username');
     _hasSaved = line != null && line.isNotEmpty;
     if (_hasSaved) lineC.text = line!;
-    setInfo(_hasSaved
+    _say(_hasSaved
         ? '🏢 باقة WE الرسمية\n\nحسابك محفوظ على موبايلك بس. دوس «فتح بالبصمة» عشان تشوف استهلاكك الرسمي والمتبقي وتاريخ التجديد.'
         : '🏢 باقة WE الرسمية\n\nاكتب اسم مستخدم وكلمة مرور الإنترنت المنزلي مرة واحدة، '
             'وهتتحفظ على موبايلك بس بشكل آمن، وبعدها الفتح بالبصمة.');
@@ -1737,7 +1754,7 @@ class _WeState extends State<WePage> with SectionState {
       req.write(jsonEncode(payload));
       final resp = await req.close().timeout(const Duration(seconds: 25));
       for (final c in resp.cookies) { _cookies[c.name] = c.value; }
-      final text = await resp.transform(utf8.decoder).join();
+      final text = await resp.transform(utf8.decoder).join().timeout(const Duration(seconds: 25));
       final data = jsonDecode(text);
       return data is Map<String, dynamic> ? data : <String, dynamic>{};
     } finally {
@@ -1771,10 +1788,13 @@ class _WeState extends State<WePage> with SectionState {
   }
 
   Future<void> _unlockAndFetch() async {
-    setState(() => loading = true);
+    if (_busy) return;
+    setState(() { _busy = true; loading = false; });
+    _say('🏢 جاري الفتح بالبصمة...');
     final okBio = await _biometric();
     if (!okBio && !_unlocked) {
-      setInfo('🏢 البصمة ما اتعرفتش أو مش متاحة على الموبايل.\n'
+      if (mounted) setState(() => _busy = false);
+      _say('🏢 البصمة ما اتعرفتش أو مش متاحة على الموبايل.\n'
           'اكتب كلمة السر تحت ودوس «دخول» عشان تكمل.');
       return;
     }
@@ -1784,15 +1804,16 @@ class _WeState extends State<WePage> with SectionState {
     await _login(line, pass);
   }
 
-  Future<void> _login(String userRaw, String password, {String? imgCode}) async {
-    setState(() => loading = true);
+  Future<void> _login(String userRaw, String password, {String? imgCode, bool retried = false}) async {
+    if (mounted) setState(() { _busy = true; loading = false; });
+    _say('🏢 جاري الاتصال بـ WE... استنى ثواني.');
     try {
       // Home-internet username carries the landline digits
       // (e.g. 02xxxxxxxx@tedata.net.eg); WE's API wants them as FBB<digits>.
       final username = userRaw.trim();
       final digits = username.split('@').first.replaceAll(RegExp(r'[^0-9]'), '');
       if (digits.length < 9) {
-        setInfo('🏢 اسم المستخدم مش مفهوم. اكتبه زي ما هو في عقد الإنترنت المنزلي، '
+        _say('🏢 اسم المستخدم مش مفهوم. اكتبه زي ما هو في عقد الإنترنت المنزلي، '
             'مثال: 02xxxxxxxx@tedata.net.eg');
         return;
       }
@@ -1804,7 +1825,7 @@ class _WeState extends State<WePage> with SectionState {
             captcha: true);
         _capToken = '${cap['token'] ?? ''}';
         if ('${cap['status']}'.toLowerCase() == 'blocked' || _capToken!.isEmpty) {
-          setInfo('🏢 WE أوقفت محاولات الدخول مؤقتًا بسبب محاولات كثيرة. استنى شوية وحاول تاني.');
+          _say('🏢 WE أوقفت محاولات الدخول مؤقتًا بسبب محاولات كثيرة. استنى شوية وحاول تاني.');
           return;
         }
         if (cap['requireInteraction'] == true && imgCode == null) {
@@ -1812,7 +1833,7 @@ class _WeState extends State<WePage> with SectionState {
           var img = '${cap['captcha'] ?? ''}';
           if (img.contains(',')) img = img.split(',').last;
           _captchaB64 = img;
-          setInfo('🏢 WE طالبة كود تحقق.\nاكتب الرمز اللي في الصورة تحت ودوس «تأكيد الكود والدخول».');
+          _say('🏢 WE طالبة كود تحقق.\nاكتب الرمز اللي في الصورة تحت ودوس «تأكيد الكود والدخول».');
           return;
         }
       }
@@ -1830,10 +1851,14 @@ class _WeState extends State<WePage> with SectionState {
         _capToken = null;
         final m = _msg(v).toLowerCase();
         if (m.contains('captcha') || m.contains('verification') || m.contains('imgcode')) {
-          await _login(userRaw, password);
+          if (!retried) { await _login(userRaw, password, retried: true); return; }
+          _say('🏢 WE طالبة كود تحقق ومش راضية تكمل من هنا.\n'
+              'البديل: افتح تطبيق WE بالبصمة وشوف الباقة منه، أو جرّب تاني بعد شوية.');
           return;
         }
-        setInfo('🏢 فشل الدخول من WE: ${_msg(v)}\nتأكد من اسم مستخدم وكلمة مرور الإنترنت المنزلي.');
+        _say('🏢 WE رفضت الدخول: ${_msg(v)}\n'
+            'بيانات الإنترنت المنزلي دي معمولة لتشغيل النت على الراوتر، وممكن ما تنفعش لدخول حساب WE.\n'
+            'البديل: جرّب رقم الأرضي وكلمة سر حساب WE، أو افتح تطبيق WE بالبصمة وشوف الباقة منه.');
         return;
       }
       _needCode = false;
@@ -1849,7 +1874,10 @@ class _WeState extends State<WePage> with SectionState {
       _unlocked = true;
       await _fetchQuota(landline, subId, acctId);
     } catch (ex) {
-      setInfo('🏢 تعذر الاتصال بـ WE: ${client.shortErr(ex)}\nتأكد من الإنترنت وحاول تاني.');
+      _say('🏢 تعذر الاتصال بـ WE: ${client.shortErr(ex)}\n'
+          'تأكد من الإنترنت وحاول تاني، أو افتح تطبيق WE بالبصمة.');
+    } finally {
+      if (mounted) setState(() { _busy = false; loading = false; });
     }
   }
 
@@ -1884,7 +1912,7 @@ class _WeState extends State<WePage> with SectionState {
     }
     final offers = await _post('$_api/cz/v1/auth/getSubscribedOfferings',
         {'msisdn': 'FBB${landline.substring(1)}', 'numberServiceType': 'FBB', 'groupId': ''});
-    if (!_ok(offers)) { setInfo('🏢 ${_msg(offers)}'); return; }
+    if (!_ok(offers)) { _say('🏢 دخلنا WE بس ما عرفناش نجيب الباقة: ${_msg(offers)}\nجرّب تاني أو افتح تطبيق WE.'); return; }
     final list = (offers['body'] as Map?)?['offeringList'] as List? ?? [];
     Map main = {};
     for (final o in list) {
@@ -1897,7 +1925,7 @@ class _WeState extends State<WePage> with SectionState {
         (main['offeringRenewInfo'] as Map?)?['offerRenewDate'];
     final units = await _post('$_api/cz/cbs/bb/queryFreeUnit',
         {'subscriberId': subId, 'mainOfferId': mainOfferId});
-    if (!_ok(units)) { setInfo('🏢 ${_msg(units)}'); return; }
+    if (!_ok(units)) { _say('🏢 دخلنا WE بس ما عرفناش نجيب الاستهلاك: ${_msg(units)}\nجرّب تاني أو افتح تطبيق WE.'); return; }
     var total = 0.0, remain = 0.0;
     final lines = <String>[];
     String expire = '';
@@ -1934,7 +1962,7 @@ class _WeState extends State<WePage> with SectionState {
     if (expire.isEmpty) expire = _date(renewMs);
     final used = max(0.0, total - remain);
     final pct = total > 0 ? used / total * 100 : 0.0;
-    setInfo('🏢 باقة WE الرسمية\n\n'
+    _say('🏢 باقة WE الرسمية\n\n'
         '$offerName\n'
         'المتبقي: ${remain.toStringAsFixed(2)} جيجا\n'
         'المستهلك: ${used.toStringAsFixed(2)} من ${total.toStringAsFixed(2)} جيجا (${pct.toStringAsFixed(1)}%)\n'
@@ -1944,6 +1972,16 @@ class _WeState extends State<WePage> with SectionState {
   }
 
   @override Widget build(BuildContext context) => body('🏢 باقة WE الرسمية', [
+    if (_status.isNotEmpty) ...[
+      Card(child: Padding(padding: const EdgeInsets.all(16),
+          child: SelectableText(_status, style: const TextStyle(fontSize: 16, height: 1.5)))),
+      const SizedBox(height: 12),
+    ],
+    if (_busy) ...[
+      const Row(children: [SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 3)),
+        SizedBox(width: 12), Expanded(child: Text('جاري الاتصال بـ WE...', style: TextStyle(fontSize: 16)))]),
+      const SizedBox(height: 12),
+    ],
     if (_needCode && _captchaB64 != null && _captchaB64!.isNotEmpty) ...[
       const Text('كود التحقق من WE', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
       const SizedBox(height: 8),
@@ -1952,7 +1990,7 @@ class _WeState extends State<WePage> with SectionState {
       TextField(controller: codeC,
           decoration: const InputDecoration(labelText: 'اكتب الرمز اللي في الصورة')),
       const SizedBox(height: 12),
-      FilledButton(onPressed: () async {
+      FilledButton(onPressed: _busy ? null : () async {
         final pass = passC.text.isNotEmpty
             ? passC.text
             : await _storage.read(key: 'we_password') ?? '';
@@ -1962,7 +2000,7 @@ class _WeState extends State<WePage> with SectionState {
     ],
     if (_hasSaved && !_unlocked) ...[
       FilledButton.icon(
-        onPressed: _unlockAndFetch,
+        onPressed: _busy ? null : _unlockAndFetch,
         icon: const Icon(Icons.fingerprint),
         label: const Text('فتح بالبصمة'),
       ),
@@ -1976,9 +2014,9 @@ class _WeState extends State<WePage> with SectionState {
     TextField(controller: passC, obscureText: true,
         decoration: const InputDecoration(labelText: 'كلمة مرور الإنترنت المنزلي')),
     const SizedBox(height: 12),
-    FilledButton(onPressed: () async {
+    FilledButton(onPressed: _busy ? null : () async {
       if (lineC.text.trim().isEmpty || passC.text.isEmpty) {
-        setInfo('🏢 اكتب اسم مستخدم وكلمة مرور الإنترنت المنزلي الأول.');
+        _say('🏢 اكتب اسم مستخدم وكلمة مرور الإنترنت المنزلي الأول.');
         return;
       }
       _capToken = null;
@@ -1992,7 +2030,7 @@ class _WeState extends State<WePage> with SectionState {
         await _storage.delete(key: 'we_password');
         setState(() { _hasSaved = false; _unlocked = false; });
         passC.clear();
-        setInfo('🏢 اتمسح حساب WE من الموبايل. تقدر تدخل من جديد في أي وقت.');
+        _say('🏢 اتمسح حساب WE من الموبايل. تقدر تدخل من جديد في أي وقت.');
       }, child: const Text('مسح الحساب المحفوظ')),
     const SizedBox(height: 8),
     const Text('بياناتك بتتحفظ على موبايلك بس بشكل آمن، وبتتبعت لـ WE بس عشان تجيب باقتك.',
@@ -2183,6 +2221,13 @@ class _DiagState extends State<DiagPage> with SectionState {
     sb.writeln('\n✅ المسارات الناجحة (${client.successEps.length}):');
     if (client.successEps.isEmpty) sb.writeln('— لسه ما فيش مسارات ناجحة');
     client.successEps.forEach((k, v) => sb.writeln('• $k\n   $v'));
+    sb.writeln('\n📶 خانات الواي فاي في كل مسار رد (أسماء بس، من غير قيم):');
+    if (client.wifiKeysByRoute.isEmpty) {
+      sb.writeln('— افتح قسم الواي فاي الأول عشان نجمع الخانات');
+    }
+    client.wifiKeysByRoute.forEach((k, v) => sb.writeln('• $k\n   ${v.join('، ')}'));
+    sb.writeln('\n📋 ملاحظات الأقسام:');
+    client.diag.forEach((k, v) { if (!v.startsWith('❌')) sb.writeln('• $k: $v'); });
     sb.writeln('\nعنوان الراوتر: ${client.base}');
     sb.writeln('حالة الدخول: ${client.loggedIn ? 'داخل ✅' : 'مش داخل'}');
     sb.writeln('الكوكي: ${client.cookie.isEmpty ? 'مش موجود ❌' : 'موجود ✅ طوله ${client.cookie.length}، أسماؤه: ${client.cookieJar.keys.toList()}'}');
