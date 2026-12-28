@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:local_auth/local_auth.dart';
 
 final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
 
@@ -708,6 +710,7 @@ class _HomePageState extends State<HomePage> {
     final sections = <(IconData, String, String, Widget)>[
       (Icons.people_alt_outlined, 'الأجهزة المتصلة', 'شوف واحظر أي جهاز', DevicesPage(client: client)),
       (Icons.speed_outlined, 'الاستهلاك اليومي', 'كام جيجا النهاردة', UsagePage(client: client)),
+      (Icons.apartment_outlined, 'باقة WE الرسمية', 'المتبقي والتجديد من الشركة', WePage(client: client)),
       (Icons.shield_outlined, 'حجب DNS', 'حماية وحجب المحتوى', DnsPage(client: client)),
       (Icons.settings_outlined, 'إعدادات الواي فاي', 'القناة واسم الشبكة', WifiPage(client: client)),
       (Icons.cable_outlined, 'معلومات خط DSL', 'حالة الخط والسرعة', DslPage(client: client)),
@@ -1497,6 +1500,308 @@ class _UsageState extends State<UsagePage> with SectionState {
       }, child: const Text('🔍 فحص عميق لخدمة العداد')),
     ]);
   }
+}
+
+// ---- WE official package (my.te.eg) ----
+// Login once with landline + password; credentials stay on the phone in
+// secure storage, later opens are gated by fingerprint when available.
+// WE may ask for a captcha image code; we show it and let Saad type it.
+class WePage extends SectionPage { const WePage({super.key, required super.client});
+  @override State<WePage> createState() => _WeState(); }
+class _WeState extends State<WePage> with SectionState {
+  static const _api = 'https://api-my.te.eg/echannel/service/besapp/base/rest/busiservice';
+  final _storage = const FlutterSecureStorage();
+  final lineC = TextEditingController();
+  final passC = TextEditingController();
+  final codeC = TextEditingController();
+  String? _captchaB64, _capToken, _landline;
+  bool _needCode = false, _hasSaved = false, _unlocked = false;
+  final Map<String, String> _cookies = {};
+
+  @override void initState() { super.initState(); _init(); }
+
+  Future<void> _init() async {
+    final line = await _storage.read(key: 'we_landline');
+    _hasSaved = line != null && line.isNotEmpty;
+    if (_hasSaved) lineC.text = line!;
+    setInfo(_hasSaved
+        ? '🏢 باقة WE الرسمية\n\nحسابك محفوظ على موبايلك بس. دوس «فتح بالبصمة» عشان تشوف استهلاكك الرسمي والمتبقي وتاريخ التجديد.'
+        : '🏢 باقة WE الرسمية\n\nاكتب رقم الخط الأرضي (بكود المحافظة) وكلمة سر حساب WE مرة واحدة، '
+            'وهتتحفظ على موبايلك بس بشكل آمن، وبعدها الفتح بالبصمة.');
+  }
+
+  Future<Map<String, dynamic>> _post(String url, Map<String, dynamic> payload,
+      {bool captcha = false}) async {
+    final http = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+    try {
+      final req = await http.postUrl(Uri.parse(url));
+      req.headers.set('User-Agent',
+          'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36');
+      req.headers.set('Accept', 'application/json, text/plain, */*');
+      req.headers.set('Origin', 'https://my.te.eg');
+      req.headers.set('Referer', 'https://my.te.eg/');
+      req.headers.contentType = ContentType.json;
+      if (!captcha) {
+        req.headers.set('channelid', '702');
+        req.headers.set('isselfcare', 'true');
+        if (_csrf != null) req.headers.set('csrftoken', _csrf!);
+      }
+      if (_cookies.isNotEmpty) {
+        req.headers.set('Cookie',
+            _cookies.entries.map((e) => '${e.key}=${e.value}').join('; '));
+      }
+      req.write(jsonEncode(payload));
+      final resp = await req.close().timeout(const Duration(seconds: 25));
+      for (final c in resp.cookies) { _cookies[c.name] = c.value; }
+      final text = await resp.transform(utf8.decoder).join();
+      final data = jsonDecode(text);
+      return data is Map<String, dynamic> ? data : <String, dynamic>{};
+    } finally {
+      http.close(force: true);
+    }
+  }
+  String? _csrf;
+  bool _ok(Map<String, dynamic> v) =>
+      '${(v['header'] as Map?)?['retCode'] ?? ''}' == '0';
+  String _msg(Map<String, dynamic> v) {
+    final h = v['header'] as Map? ?? {};
+    return '${h['retMsg'] ?? h['errorMsg'] ?? h['description'] ?? 'رمز الخطأ ${h['retCode'] ?? '?'}'}';
+  }
+  String _normalize(String raw) {
+    var s = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (!s.startsWith('0')) s = '0$s';
+    return s;
+  }
+
+  Future<bool> _biometric() async {
+    try {
+      final auth = LocalAuthentication();
+      if (!await auth.isDeviceSupported()) return false;
+      return await auth.authenticate(
+        localizedReason: 'افتح باقة WE الرسمية بالبصمة',
+        options: const AuthenticationOptions(biometricOnly: true),
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _unlockAndFetch() async {
+    setState(() => loading = true);
+    final okBio = await _biometric();
+    if (!okBio && !_unlocked) {
+      setInfo('🏢 البصمة ما اتعرفتش أو مش متاحة على الموبايل.\n'
+          'اكتب كلمة السر تحت ودوس «دخول» عشان تكمل.');
+      return;
+    }
+    _unlocked = true;
+    final line = await _storage.read(key: 'we_landline') ?? lineC.text;
+    final pass = await _storage.read(key: 'we_password') ?? '';
+    await _login(line, pass);
+  }
+
+  Future<void> _login(String lineRaw, String password, {String? imgCode}) async {
+    setState(() => loading = true);
+    try {
+      final landline = _normalize(lineRaw);
+      _landline = landline;
+      if (_capToken == null || imgCode == null) {
+        final cap = await _post('https://captcha.te.eg/api/Captcha/GenerateCaptcha',
+            {'merchantName': 'E-Care', 'serviceName': 'Login', 'identifier': landline},
+            captcha: true);
+        _capToken = '${cap['token'] ?? ''}';
+        if ('${cap['status']}'.toLowerCase() == 'blocked' || _capToken!.isEmpty) {
+          setInfo('🏢 WE أوقفت محاولات الدخول مؤقتًا بسبب محاولات كثيرة. استنى شوية وحاول تاني.');
+          return;
+        }
+        if (cap['requireInteraction'] == true && imgCode == null) {
+          _needCode = true;
+          var img = '${cap['captcha'] ?? ''}';
+          if (img.contains(',')) img = img.split(',').last;
+          _captchaB64 = img;
+          setInfo('🏢 WE طالبة كود تحقق.\nاكتب الرمز اللي في الصورة تحت ودوس «تأكيد الكود والدخول».');
+          return;
+        }
+      }
+      final payload = <String, dynamic>{
+        'acctId': 'FBB${landline.substring(1)}',
+        'password': password,
+        'appLocale': 'en-US',
+        'isSelfcare': 'Y',
+        'isMobile': 'N',
+        'imgCacheKey': _capToken,
+        if (imgCode != null && imgCode.isNotEmpty) 'imgCode': imgCode.trim(),
+      };
+      final v = await _post('$_api/v1/auth/userAuthenticate', payload);
+      if (!_ok(v)) {
+        _capToken = null;
+        final m = _msg(v).toLowerCase();
+        if (m.contains('captcha') || m.contains('verification') || m.contains('imgcode')) {
+          await _login(lineRaw, password);
+          return;
+        }
+        setInfo('🏢 فشل الدخول من WE: ${_msg(v)}\nتأكد من رقم الخط وكلمة السر.');
+        return;
+      }
+      _needCode = false;
+      _captchaB64 = null;
+      _capToken = null;
+      final body = v['body'] as Map<String, dynamic>? ?? {};
+      _csrf = '${body['csrfToken'] ?? ''}';
+      final subId = '${(body['subscriber'] as Map?)?['subscriberId'] ?? ''}';
+      final acctId = '${(body['account'] as Map?)?['acctId'] ?? ''}';
+      await _storage.write(key: 'we_landline', value: landline);
+      await _storage.write(key: 'we_password', value: password);
+      _hasSaved = true;
+      _unlocked = true;
+      await _fetchQuota(landline, subId, acctId);
+    } catch (ex) {
+      setInfo('🏢 تعذر الاتصال بـ WE: ${client.shortErr(ex)}\nتأكد من الإنترنت وحاول تاني.');
+    }
+  }
+
+  double? _f(dynamic v) => v is num ? v.toDouble() : double.tryParse('${v ?? ''}');
+  double _toGb(double amount, String unit) {
+    final u = unit.toLowerCase();
+    if (u.contains('kb')) return amount / 1048576;
+    if (u.contains('mb')) return amount / 1024;
+    if (u.contains('byte') || u == 'b') return amount / 1073741824;
+    return amount;
+  }
+  String _date(dynamic ms) {
+    final v = _f(ms);
+    if (v == null || v <= 0) return '';
+    final d = DateTime.fromMillisecondsSinceEpoch(v.toInt());
+    return '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _fetchQuota(String landline, String subId, String acctId) async {
+    double? balance;
+    if (acctId.isNotEmpty) {
+      try {
+        final bv = await _post('$_api/cbs/ar/queryBalance', {'acctId': acctId});
+        if (_ok(bv)) {
+          final list = (bv['body'] as Map?)?['balanceInfo'] as List?;
+          if (list != null && list.isNotEmpty) {
+            final amt = _f((list.first as Map)['totalAmount']);
+            if (amt != null) balance = amt / 10000;
+          }
+        }
+      } catch (_) {}
+    }
+    final offers = await _post('$_api/cz/v1/auth/getSubscribedOfferings',
+        {'msisdn': 'FBB${landline.substring(1)}', 'numberServiceType': 'FBB', 'groupId': ''});
+    if (!_ok(offers)) { setInfo('🏢 ${_msg(offers)}'); return; }
+    final list = (offers['body'] as Map?)?['offeringList'] as List? ?? [];
+    Map main = {};
+    for (final o in list) {
+      if (o is Map && (o['main'] == true || '${o['main']}'.toLowerCase() == 'true')) { main = o; break; }
+    }
+    if (main.isEmpty && list.isNotEmpty) main = list.first as Map;
+    final mainOfferId = '${main['mainOfferingId'] ?? main['offerId'] ?? ''}';
+    final offerName = '${main['offerArName'] ?? main['offerEnName'] ?? main['offeringName'] ?? 'باقة WE'}';
+    final renewMs = main['renewalDate'] ??
+        (main['offeringRenewInfo'] as Map?)?['offerRenewDate'];
+    final units = await _post('$_api/cz/cbs/bb/queryFreeUnit',
+        {'subscriberId': subId, 'mainOfferId': mainOfferId});
+    if (!_ok(units)) { setInfo('🏢 ${_msg(units)}'); return; }
+    var total = 0.0, remain = 0.0;
+    final lines = <String>[];
+    String expire = '';
+    final bodyList = units['body'] as List? ?? [];
+    for (final group in bodyList) {
+      if (group is! Map) continue;
+      final details = group['freeUnitBeanDetailList'] as List?;
+      if (details != null) {
+        for (final det in details) {
+          if (det is! Map) continue;
+          final tot = _f(det['initialAmount']);
+          final rem = _f(det['currentAmount']);
+          if (tot == null || rem == null) continue;
+          final unit = '${det['measureUnitName'] ?? det['measureUnit'] ?? group['measureUnit'] ?? 'GB'}';
+          final totGb = _toGb(tot, unit), remGb = _toGb(rem, unit);
+          if (totGb <= 0) continue;
+          total += totGb; remain += remGb;
+          final name = '${det['offeringName'] ?? det['freeUnitTypeName'] ?? 'باقة'}';
+          lines.add('• $name: متبقي ${remGb.toStringAsFixed(2)} من ${totGb.toStringAsFixed(2)} جيجا');
+          final ex = _date(det['expireTime']);
+          if (expire.isEmpty && ex.isNotEmpty) expire = ex;
+        }
+      } else {
+        final tot = _f(group['total']), rem = _f(group['remain']);
+        if (tot != null && rem != null && tot > 0) {
+          total += tot; remain += rem;
+          lines.add('• ${group['offerName'] ?? group['offeringName'] ?? 'باقة WE'}: '
+              'متبقي ${rem.toStringAsFixed(2)} من ${tot.toStringAsFixed(2)} جيجا');
+          final ex = _date(group['expireTime']);
+          if (expire.isEmpty && ex.isNotEmpty) expire = ex;
+        }
+      }
+    }
+    if (expire.isEmpty) expire = _date(renewMs);
+    final used = max(0.0, total - remain);
+    final pct = total > 0 ? used / total * 100 : 0.0;
+    setInfo('🏢 باقة WE الرسمية\n\n'
+        '$offerName\n'
+        'المتبقي: ${remain.toStringAsFixed(2)} جيجا\n'
+        'المستهلك: ${used.toStringAsFixed(2)} من ${total.toStringAsFixed(2)} جيجا (${pct.toStringAsFixed(1)}%)\n'
+        '${expire.isNotEmpty ? 'تاريخ التجديد/الانتهاء: $expire\n' : ''}'
+        '${balance != null ? 'الرصيد: ${balance.toStringAsFixed(2)} جنيه\n' : ''}'
+        '\n${lines.join('\n')}');
+  }
+
+  @override Widget build(BuildContext context) => body('🏢 باقة WE الرسمية', [
+    if (_needCode && _captchaB64 != null && _captchaB64!.isNotEmpty) ...[
+      const Text('كود التحقق من WE', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8),
+      Image.memory(base64Decode(_captchaB64!), height: 80, fit: BoxFit.contain),
+      const SizedBox(height: 8),
+      TextField(controller: codeC,
+          decoration: const InputDecoration(labelText: 'اكتب الرمز اللي في الصورة')),
+      const SizedBox(height: 12),
+      FilledButton(onPressed: () async {
+        final pass = passC.text.isNotEmpty
+            ? passC.text
+            : await _storage.read(key: 'we_password') ?? '';
+        await _login(_landline ?? lineC.text, pass, imgCode: codeC.text);
+      }, child: const Text('تأكيد الكود والدخول')),
+      const SizedBox(height: 12),
+    ],
+    if (_hasSaved && !_unlocked) ...[
+      FilledButton.icon(
+        onPressed: _unlockAndFetch,
+        icon: const Icon(Icons.fingerprint),
+        label: const Text('فتح بالبصمة'),
+      ),
+      const SizedBox(height: 16),
+    ],
+    TextField(controller: lineC, keyboardType: TextInputType.phone,
+        decoration: const InputDecoration(labelText: 'رقم الخط الأرضي (بكود المحافظة)')),
+    const SizedBox(height: 12),
+    TextField(controller: passC, obscureText: true,
+        decoration: const InputDecoration(labelText: 'كلمة سر حساب WE')),
+    const SizedBox(height: 12),
+    FilledButton(onPressed: () async {
+      if (lineC.text.trim().isEmpty || passC.text.isEmpty) {
+        setInfo('🏢 اكتب رقم الخط وكلمة السر الأول.');
+        return;
+      }
+      _capToken = null;
+      await _login(lineC.text, passC.text);
+    }, child: const Text('دخول وعرض الباقة')),
+    const SizedBox(height: 12),
+    if (_hasSaved)
+      OutlinedButton(onPressed: () async {
+        await _storage.delete(key: 'we_landline');
+        await _storage.delete(key: 'we_password');
+        setState(() { _hasSaved = false; _unlocked = false; });
+        passC.clear();
+        setInfo('🏢 اتمسح حساب WE من الموبايل. تقدر تدخل من جديد في أي وقت.');
+      }, child: const Text('مسح الحساب المحفوظ')),
+    const SizedBox(height: 8),
+    const Text('بياناتك بتتحفظ على موبايلك بس بشكل آمن، وبتتبعت لـ WE بس عشان تجيب باقتك.',
+        style: TextStyle(color: brown)),
+  ]);
 }
 
 // ---- DNS ----
