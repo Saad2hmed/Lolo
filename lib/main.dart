@@ -5,7 +5,57 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-void main() => runApp(const ShabaktyApp());
+final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final p = await SharedPreferences.getInstance();
+  themeMode.value = switch (p.getString('theme')) {
+    'light' => ThemeMode.light,
+    'dark' => ThemeMode.dark,
+    _ => ThemeMode.system,
+  };
+  runApp(const ShabaktyApp());
+}
+
+Future<void> setTheme(ThemeMode m) async {
+  themeMode.value = m;
+  final p = await SharedPreferences.getInstance();
+  await p.setString('theme', m.name);
+}
+
+ThemeData shabaktyTheme(Brightness b) {
+  final dark = b == Brightness.dark;
+  final scheme = ColorScheme.fromSeed(seedColor: brown, brightness: b,
+      surface: dark ? const Color(0xFF1E1611) : cream, primary: brown, secondary: gold);
+  return ThemeData(
+    useMaterial3: true,
+    colorScheme: scheme,
+    scaffoldBackgroundColor: scheme.surface,
+    appBarTheme: const AppBarTheme(backgroundColor: brownDark,
+        foregroundColor: Colors.white, centerTitle: true, elevation: 0,
+        titleTextStyle: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white)),
+    cardTheme: CardThemeData(elevation: 1,
+        color: dark ? const Color(0xFF2A1E17) : Colors.white,
+        shadowColor: brown.withValues(alpha: 0.15),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: dark ? brown : goldSoft, width: 1))),
+    filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
+      backgroundColor: brown, foregroundColor: Colors.white,
+      minimumSize: const Size.fromHeight(56),
+      textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)))),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      labelStyle: const TextStyle(color: brown),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: gold, width: 2)),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: goldSoft))),
+    progressIndicatorTheme: const ProgressIndicatorThemeData(color: gold),
+    dividerTheme: const DividerThemeData(color: goldSoft),
+  );
+}
 
 const brown = Color(0xFF6D4C41);
 const brownDark = Color(0xFF4E342E);
@@ -18,41 +68,16 @@ class ShabaktyApp extends StatelessWidget {
   const ShabaktyApp({super.key});
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'شبكتي',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: brown, surface: cream,
-            primary: brown, secondary: gold),
-        scaffoldBackgroundColor: cream,
-        appBarTheme: const AppBarTheme(backgroundColor: brownDark,
-            foregroundColor: Colors.white, centerTitle: true, elevation: 0,
-            titleTextStyle: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white)),
-        cardTheme: CardThemeData(elevation: 1, color: Colors.white,
-            shadowColor: brown.withValues(alpha: 0.15),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20),
-                side: const BorderSide(color: goldSoft, width: 1))),
-        filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
-          backgroundColor: brown, foregroundColor: Colors.white,
-          minimumSize: const Size.fromHeight(56),
-          textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)))),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true, fillColor: Colors.white,
-          labelStyle: const TextStyle(color: brown),
-          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14),
-              borderSide: const BorderSide(color: gold, width: 2)),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14),
-              borderSide: const BorderSide(color: goldSoft))),
-        textTheme: const TextTheme(
-          titleLarge: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: ink),
-          titleMedium: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: ink),
-          bodyMedium: TextStyle(fontSize: 16, color: ink, height: 1.5)),
-        progressIndicatorTheme: const ProgressIndicatorThemeData(color: gold),
-        dividerTheme: const DividerThemeData(color: goldSoft),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: themeMode,
+      builder: (_, mode, __) => MaterialApp(
+        title: 'شبكتي',
+        debugShowCheckedModeBanner: false,
+        themeMode: mode,
+        theme: shabaktyTheme(Brightness.light),
+        darkTheme: shabaktyTheme(Brightness.dark),
+        home: const Directionality(textDirection: TextDirection.rtl, child: HomePage()),
       ),
-      home: const Directionality(textDirection: TextDirection.rtl, child: HomePage()),
     );
   }
 }
@@ -682,6 +707,7 @@ class _HomePageState extends State<HomePage> {
       (Icons.cable_outlined, 'معلومات خط DSL', 'حالة الخط والسرعة', DslPage(client: client)),
       (Icons.router_outlined, 'بيانات الراوتر', 'الموديل والإصدار', InfoPage(client: client)),
       (Icons.restart_alt, 'إعادة تشغيل الراوتر', 'ريستارت عند الحاجة', RebootPage(client: client)),
+      (Icons.speed, 'اختبار سرعة الشبكة', 'تنزيل ورفع وبينج', SpeedPage(client: client)),
       (Icons.monitor_heart_outlined, 'التشخيص', 'حالة الخدمات والمسارات', DiagPage(client: client)),
     ];
     return Scaffold(
@@ -705,7 +731,7 @@ class _HomePageState extends State<HomePage> {
             Card(child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const Row(children: [Icon(Icons.router, color: gold, size: 32), SizedBox(width: 10), Text('تسجيل الدخول على الراوتر', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: ink))]),
+                const Row(children: [Icon(Icons.router, color: gold, size: 32), SizedBox(width: 10), Text('تسجيل الدخول على الراوتر', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold))]),
                 const SizedBox(height: 16),
                 TextField(controller: userC, decoration: const InputDecoration(labelText: 'اسم المستخدم')),
                 const SizedBox(height: 12),
@@ -724,7 +750,7 @@ class _HomePageState extends State<HomePage> {
           ] else ...[
             Card(child: Padding(padding: const EdgeInsets.all(20),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('حالة الشبكة', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: ink)),
+                const Text('حالة الشبكة', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 6),
                 Text(client.cachedDev?['DeviceName'] != null
                     ? 'متصل • ${client.cachedDev!['DeviceName']}'
@@ -745,7 +771,7 @@ class _HomePageState extends State<HomePage> {
                       child: Icon(sec.$1, size: 30, color: brownDark)),
                     const SizedBox(width: 16),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(sec.$2, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: ink)),
+                      Text(sec.$2, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 3),
                       Text(sec.$3, style: const TextStyle(fontSize: 14, color: brown)),
                     ])),
@@ -761,12 +787,11 @@ class _HomePageState extends State<HomePage> {
       ),
       bottomNavigationBar: client.loggedIn
           ? NavigationBar(
-              backgroundColor: Colors.white,
               indicatorColor: goldSoft,
               selectedIndex: 0,
               onDestinationSelected: (i) {
                 if (i == 1) _open(DiagPage(client: client));
-                if (i == 2) _open(InfoPage(client: client));
+                if (i == 2) _open(const ThemePage());
               },
               destinations: const [
                 NavigationDestination(icon: Icon(Icons.home_outlined, color: brownDark), label: 'الرئيسية'),
@@ -1289,4 +1314,124 @@ class _DiagState extends State<DiagPage> with SectionState {
   @override Widget build(BuildContext context) => body('🩺 تشخيص', [
     FilledButton(onPressed: () => setState(_build), child: const Text('تحديث التشخيص')),
   ]);
+}
+
+// ---- Theme settings ----
+class ThemePage extends StatelessWidget {
+  const ThemePage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('الإعدادات')),
+      body: ValueListenableBuilder<ThemeMode>(
+        valueListenable: themeMode,
+        builder: (_, mode, __) => ListView(padding: const EdgeInsets.all(16), children: [
+          const Text('شكل التطبيق', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          const Text('اختار الثيم اللي يريح عينك، وهنفتكره المرة الجاية.',
+              style: TextStyle(color: brown)),
+          const SizedBox(height: 16),
+          for (final (m, icon, title, sub) in <(ThemeMode, IconData, String, String)>[
+            (ThemeMode.light, Icons.light_mode_outlined, 'فاتح', 'كريمي وبني وذهبي'),
+            (ThemeMode.dark, Icons.dark_mode_outlined, 'مظلم', 'بني غامق وذهبي'),
+            (ThemeMode.system, Icons.phone_android_outlined, 'حسب الجهاز', 'يتبع إعدادات موبايلك'),
+          ]) ...[
+            Card(child: RadioListTile<ThemeMode>(
+              value: m, groupValue: mode, activeColor: gold,
+              onChanged: (v) { if (v != null) setTheme(v); },
+              secondary: Container(width: 48, height: 48,
+                decoration: const BoxDecoration(color: goldSoft, shape: BoxShape.circle),
+                child: Icon(icon, color: brownDark)),
+              title: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              subtitle: Text(sub),
+            )),
+            const SizedBox(height: 12),
+          ],
+        ]),
+      ),
+    );
+  }
+}
+
+// ---- Speed test (in-app, Cloudflare endpoints) ----
+class SpeedPage extends SectionPage { const SpeedPage({super.key, required super.client});
+  @override State<SpeedPage> createState() => _SpeedState(); }
+class _SpeedState extends State<SpeedPage> with SectionState {
+  String ping = '—', down = '—', up = '—';
+  bool running = false;
+  @override void initState() { super.initState(); loading = false; }
+
+  Future<int> _timed(Future<void> Function() fn) async {
+    final sw = Stopwatch()..start();
+    await fn();
+    return sw.elapsedMilliseconds;
+  }
+
+  Future<void> _run() async {
+    setState(() { running = true; ping = down = up = '...'; });
+    final http = HttpClient();
+    try {
+      // Ping: router round-trip (local, no internet needed)
+      final pings = <int>[];
+      for (var i = 0; i < 3; i++) {
+        pings.add(await _timed(() async {
+          await client.http('GET', '/api/system/heartbeat', timeoutSec: 5);
+        }));
+      }
+      pings.sort();
+      if (mounted) setState(() => ping = '${pings[1]} مللي ثانية');
+      // Download: 10 MB from Cloudflare
+      var bytes = 0;
+      final dms = await _timed(() async {
+        final req = await http.getUrl(Uri.parse('https://speed.cloudflare.com/__down?bytes=10000000'));
+        final resp = await req.close();
+        await for (final chunk in resp) { bytes += chunk.length; }
+      });
+      if (mounted) setState(() => down = '${(bytes * 8 / (dms / 1000) / 1e6).toStringAsFixed(1)} ميجابت/ث');
+      // Upload: 2 MB to Cloudflare
+      final payload = List<int>.filled(2000000, 65);
+      final ums = await _timed(() async {
+        final req = await http.postUrl(Uri.parse('https://speed.cloudflare.com/__up'));
+        req.contentLength = payload.length;
+        req.add(payload);
+        final resp = await req.close();
+        await resp.drain<void>();
+      });
+      if (mounted) setState(() => up = '${(payload.length * 8 / (ums / 1000) / 1e6).toStringAsFixed(1)} ميجابت/ث');
+    } catch (ex) {
+      if (mounted) setState(() => info = '⚠️ الاختبار ما كملش: ${client.shortErr(ex)}');
+    } finally {
+      http.close(force: true);
+      if (mounted) setState(() => running = false);
+    }
+  }
+
+  Widget _result(IconData icon, String title, String value) => Card(
+    child: Padding(padding: const EdgeInsets.all(18), child: Row(children: [
+      Container(width: 56, height: 56,
+        decoration: const BoxDecoration(color: goldSoft, shape: BoxShape.circle),
+        child: Icon(icon, size: 30, color: brownDark)),
+      const SizedBox(width: 16),
+      Expanded(child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+      Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: brown)),
+    ])));
+
+  @override
+  Widget build(BuildContext context) => body('🚀 اختبار سرعة الشبكة', [
+        _result(Icons.network_ping_outlined, 'البينج (للراوتر)', ping),
+        const SizedBox(height: 12),
+        _result(Icons.download_outlined, 'سرعة التنزيل', down),
+        const SizedBox(height: 12),
+        _result(Icons.upload_outlined, 'سرعة الرفع', up),
+        const SizedBox(height: 20),
+        FilledButton.icon(
+          onPressed: running ? null : _run,
+          icon: running
+              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              : const Icon(Icons.play_arrow),
+          label: Text(running ? 'جاري الاختبار...' : 'ابدأ الاختبار')),
+        const SizedBox(height: 12),
+        const Text('البينج بيقيس سرعة الرد من راوترك، والتنزيل والرفع بيقيسوا سرعة النت الفعلية.',
+            textAlign: TextAlign.center, style: TextStyle(color: brown)),
+      ]);
 }
