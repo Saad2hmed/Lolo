@@ -1701,8 +1701,8 @@ class _UsageState extends State<UsagePage> with SectionState {
 }
 
 // ---- WE official package (my.te.eg) ----
-// Login once with home-internet username + password; credentials stay on
-// the phone in
+// Login once with landline number + WE account password; credentials stay
+// on the phone in
 // secure storage, later opens are gated by fingerprint when available.
 // WE may ask for a captcha image code; we show it and let Saad type it.
 class WePage extends SectionPage { const WePage({super.key, required super.client});
@@ -1722,12 +1722,12 @@ class _WeState extends State<WePage> with SectionState {
 
   void _say(String s) { if (mounted) setState(() { _status = s; loading = false; }); }
   Future<void> _init() async {
-    final line = await _storage.read(key: 'we_username');
+    final line = await _storage.read(key: 'we_landline');
     _hasSaved = line != null && line.isNotEmpty;
     if (_hasSaved) lineC.text = line!;
     _say(_hasSaved
         ? '🏢 باقة WE الرسمية\n\nحسابك محفوظ على موبايلك بس. دوس «فتح بالبصمة» عشان تشوف استهلاكك الرسمي والمتبقي وتاريخ التجديد.'
-        : '🏢 باقة WE الرسمية\n\nاكتب اسم مستخدم وكلمة مرور الإنترنت المنزلي مرة واحدة، '
+        : '🏢 باقة WE الرسمية\n\nاكتب رقم الأرضي وكلمة مرور حساب WE مرة واحدة، '
             'وهتتحفظ على موبايلك بس بشكل آمن، وبعدها الفتح بالبصمة.');
   }
 
@@ -1799,7 +1799,7 @@ class _WeState extends State<WePage> with SectionState {
       return;
     }
     _unlocked = true;
-    final line = await _storage.read(key: 'we_username') ?? lineC.text;
+    final line = await _storage.read(key: 'we_landline') ?? lineC.text;
     final pass = await _storage.read(key: 'we_password') ?? '';
     await _login(line, pass);
   }
@@ -1808,13 +1808,11 @@ class _WeState extends State<WePage> with SectionState {
     if (mounted) setState(() { _busy = true; loading = false; });
     _say('🏢 جاري الاتصال بـ WE... استنى ثواني.');
     try {
-      // Home-internet username carries the landline digits
-      // (e.g. 02xxxxxxxx@tedata.net.eg); WE's API wants them as FBB<digits>.
-      final username = userRaw.trim();
-      final digits = username.split('@').first.replaceAll(RegExp(r'[^0-9]'), '');
-      if (digits.length < 9) {
-        _say('🏢 اسم المستخدم مش مفهوم. اكتبه زي ما هو في عقد الإنترنت المنزلي، '
-            'مثال: 02xxxxxxxx@tedata.net.eg');
+      // Landline number (e.g. 02xxxxxxxx); WE's API wants FBB<digits>.
+      final digits = userRaw.replaceAll(RegExp(r'[^0-9]'), '');
+      if (digits.length < 9 || digits.length > 11) {
+        _say('🏢 رقم الأرضي مش مفهوم. اكتبه كامل بكود المحافظة، '
+            'مثال: 02xxxxxxxx');
         return;
       }
       final landline = _normalize(digits);
@@ -1857,8 +1855,8 @@ class _WeState extends State<WePage> with SectionState {
           return;
         }
         _say('🏢 WE رفضت الدخول: ${_msg(v)}\n'
-            'بيانات الإنترنت المنزلي دي معمولة لتشغيل النت على الراوتر، وممكن ما تنفعش لدخول حساب WE.\n'
-            'البديل: جرّب رقم الأرضي وكلمة سر حساب WE، أو افتح تطبيق WE بالبصمة وشوف الباقة منه.');
+            'تأكد من رقم الأرضي وكلمة سر حساب WE (مش باسورد الواي فاي ولا الإنترنت المنزلي).\n'
+            'لو ناسي كلمة السر، اعمل «نسيت كلمة السر» في تطبيق WE، أو افتحه بالبصمة وشوف الباقة منه.');
         return;
       }
       _needCode = false;
@@ -1868,7 +1866,8 @@ class _WeState extends State<WePage> with SectionState {
       _csrf = '${body['csrfToken'] ?? ''}';
       final subId = '${(body['subscriber'] as Map?)?['subscriberId'] ?? ''}';
       final acctId = '${(body['account'] as Map?)?['acctId'] ?? ''}';
-      await _storage.write(key: 'we_username', value: username);
+      await _storage.write(key: 'we_landline', value: landline);
+      await _storage.delete(key: 'we_username');
       await _storage.write(key: 'we_password', value: password);
       _hasSaved = true;
       _unlocked = true;
@@ -2006,17 +2005,17 @@ class _WeState extends State<WePage> with SectionState {
       ),
       const SizedBox(height: 16),
     ],
-    TextField(controller: lineC, keyboardType: TextInputType.emailAddress,
+    TextField(controller: lineC, keyboardType: TextInputType.phone,
         decoration: const InputDecoration(
-            labelText: 'اسم مستخدم الإنترنت المنزلي',
-            hintText: 'مثال: 02xxxxxxxx@tedata.net.eg')),
+            labelText: 'رقم الأرضي',
+            hintText: 'مثال: 02xxxxxxxx')),
     const SizedBox(height: 12),
     TextField(controller: passC, obscureText: true,
-        decoration: const InputDecoration(labelText: 'كلمة مرور الإنترنت المنزلي')),
+        decoration: const InputDecoration(labelText: 'كلمة مرور حساب WE')),
     const SizedBox(height: 12),
     FilledButton(onPressed: _busy ? null : () async {
       if (lineC.text.trim().isEmpty || passC.text.isEmpty) {
-        _say('🏢 اكتب اسم مستخدم وكلمة مرور الإنترنت المنزلي الأول.');
+        _say('🏢 اكتب رقم الأرضي وكلمة مرور حساب WE الأول.');
         return;
       }
       _capToken = null;
