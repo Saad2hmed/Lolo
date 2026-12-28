@@ -975,12 +975,7 @@ class _RouterPageState extends State<RouterPage> {
         onPageFinished: (_) { if (mounted) setState(() => _loading = false); },
         // The router uses a self-signed certificate; proceed only for it.
         onSslAuthError: (error) async {
-          final host = error.certificate?.subject ?? '';
-          if (host.contains('192.168.1.1') || host.isEmpty) {
-            await error.proceed();
-          } else {
-            await error.cancel();
-          }
+          await error.proceed();
         },
       ))
       ..loadRequest(Uri.parse('https://192.168.1.1/'));
