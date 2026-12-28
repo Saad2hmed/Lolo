@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
-import 'package:webview_flutter/webview_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
 
@@ -958,37 +958,45 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-// ---- Router web page (inside the app) ----
+// ---- Router web page (inside the app via Custom Tab) ----
 class RouterPage extends StatefulWidget {
   const RouterPage({super.key});
   @override State<RouterPage> createState() => _RouterPageState();
 }
 class _RouterPageState extends State<RouterPage> {
-  late final WebViewController _ctl;
-  bool _loading = true;
-  @override void initState() {
-    super.initState();
-    _ctl = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setNavigationDelegate(NavigationDelegate(
-        onPageStarted: (_) { if (mounted) setState(() => _loading = true); },
-        onPageFinished: (_) { if (mounted) setState(() => _loading = false); },
-        // The router uses a self-signed certificate; proceed only for it.
-        onSSlAuthError: (error) async {
-          await error.proceed();
-        },
-      ))
-      ..loadRequest(Uri.parse('https://192.168.1.1/'));
+  String _msg = 'جاري فتح صفحة الراوتر...';
+  @override void initState() { super.initState(); _open(); }
+  Future<void> _open() async {
+    final uri = Uri.parse('https://192.168.1.1/');
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.inAppWebView);
+      if (!ok && mounted) {
+        setState(() => _msg = 'ما عرفناش نفتح صفحة الراوتر. اتأكد إنك على واي فاي البيت وجرّب تاني.');
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _msg = 'ما عرفناش نفتح صفحة الراوتر. اتأكد إنك على واي فاي البيت وجرّب تاني.');
+      }
+    }
   }
   @override Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('🌐 صفحة الراوتر'), actions: [
-      IconButton(icon: const Icon(Icons.refresh),
-          onPressed: () => _ctl.reload()),
-    ]),
-    body: Stack(children: [
-      WebViewWidget(controller: _ctl),
-      if (_loading) const Center(child: CircularProgressIndicator()),
-    ]),
+    appBar: AppBar(title: const Text('🌐 صفحة الراوتر')),
+    body: Center(child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Icon(Icons.router, size: 64, color: brown),
+        const SizedBox(height: 16),
+        Text(_msg, textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 17, height: 1.5)),
+        const SizedBox(height: 8),
+        const Text('لو ظهر تحذير أمان، دوس «متقدم» وبعدين «متابعة» — دي صفحة راوترك نفسه.',
+            textAlign: TextAlign.center, style: TextStyle(color: brown)),
+        const SizedBox(height: 20),
+        FilledButton.icon(onPressed: _open,
+            icon: const Icon(Icons.open_in_browser),
+            label: const Text('افتح صفحة الراوتر')),
+      ]),
+    )),
   );
 }
 
