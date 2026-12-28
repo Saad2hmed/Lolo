@@ -129,11 +129,11 @@ class RouterClient {
   static const confirmedEps = <String, String>{
     'الشبكة المحلية': '/api/ntwk/lan_host',
     'الأجهزة المتصلة': '/api/system/HostInfo',
-    'الواي فاي': '/api/ntwk/wlaneffect',
+    'الواي فاي': '/api/ntwk/wlaneffect/',
     'نبض الاتصال': '/api/system/heartbeat',
     'سجل الدخول': '/api/system/loginfo',
   };
-  static const wifiEps = ['/api/ntwk/wlaneffect'];
+  static const wifiEps = ['/api/ntwk/wlaneffect/', '/api/ntwk/wlaneffect'];
   static const deviceEps = ['/api/system/HostInfo'];
   // No confirmed route yet: these sections use only paths extracted from the
   // router interface files, so they stay empty until deep discovery finds one.
@@ -382,6 +382,18 @@ class RouterClient {
         add(name.startsWith('api/') ? name : '/api/$name');
       }
     }
+    // Any quoted wlan/wifi/ssid service-ish string, with or without prefix.
+    for (final m in RegExp(
+        r"""['"]([a-zA-Z0-9_/.-]*(?:wlan|wifi|ssid)[a-zA-Z0-9_/.-]*)['"]""")
+        .allMatches(text)) {
+      final name = m.group(1)!;
+      if (name.contains('.js') || name.contains('.html') || name.length < 4) continue;
+      if (name.contains('/')) {
+        add(name.startsWith('api/') ? name : '/api/$name');
+      } else {
+        add('/api/ntwk/$name');
+      }
+    }
     // Bare "prefix/name" service strings.
     for (final m in RegExp(
         r"""['"]((?:ntwk|system|language|voice|app|device|wan|lan|wlan|dsl|dns|dhcp)/[a-zA-Z0-9_.-]+)['"]""")
@@ -393,10 +405,11 @@ class RouterClient {
   Future<void> discoverApis({bool force = false}) async {
     if (discoveryDone && !force) return;
     discoveryDone = true;
+    if (force) fetchedFiles.clear(); // a forced deep scan must refetch
     try {
-      final queue = <String>{'/html/advance.html', '/', '/js/menu.js', '/js/customer.js', '/js/exember.js',
-        '/html/wizard/wizard.html',
-        '/html/wlan_setup_view.js', '/html/wlan_access_view.js', '/html/wlan_wds_view.js',
+      final queue = <String>{'/html/wlan_setup_view.js', '/html/wlan_access_view.js',
+        '/html/wlan_wds_view.js', '/html/advance.html', '/', '/js/menu.js',
+        '/js/customer.js', '/js/exember.js', '/html/wizard/wizard.html',
         '/html/landevices_view.js', '/html/lan_setup_view.js', '/html/parent_control_view.js',
         '/html/network_security_view.js', '/html/network_service_view.js', '/html/device_info_view.js',
         '/html/device_mngt_view.js', '/html/diagnose_overview_view.js', '/html/diagnose_view.js',
@@ -405,7 +418,7 @@ class RouterClient {
         '/html/file_services_view.js', '/html/user_account_view.js', '/html/log_view.js',
         '/html/cwmp_view.js'};
       final seen = <String>{};
-      while (queue.isNotEmpty && fetchedFiles.length < 30) {
+      while (queue.isNotEmpty && fetchedFiles.length < 40) {
         final path = queue.first; queue.remove(path);
         if (!seen.add(path)) continue;
         final low = path.toLowerCase();
@@ -463,7 +476,7 @@ class RouterClient {
         if (data != null && !isError(data)) return Hit(cached.ep, data);
       } catch (_) { hitCache.remove(key); }
     }
-    for (var attempt = 0; attempt < 2; attempt++) {
+    for (var attempt = 0; attempt < 3; attempt++) {
       final eps = <String>[];
       void addFrom(Iterable<String> src) {
         for (final d in src) {
@@ -471,7 +484,9 @@ class RouterClient {
           if (keywords.any(low.contains) && !eps.contains(d) && !failedEps.contains(d)) eps.add(d);
         }
       }
-      for (final c in candidates) { if (!eps.contains(c) && !failedEps.contains(c)) eps.add(c); }
+      // Confirmed routes are never blacklisted: a transient failure (or an
+      // expired session) must not block deep-scan retries forever.
+      for (final c in candidates) { if (!eps.contains(c)) eps.add(c); }
       addFrom(successEps.keys);
       addFrom(discoveredApis);
       for (final ep in eps.take(8)) {
@@ -494,6 +509,12 @@ class RouterClient {
         failedEps.add(ep);
       }
       if (attempt == 0 && !discoveryDone) { await discoverApis(); continue; }
+      if (attempt == 1 && sessionPass.isNotEmpty) {
+        // Everything failed: the session may have expired. Re-login once
+        // and retry the confirmed routes.
+        failedEps.removeAll(candidates);
+        if (await relogin()) continue;
+      }
       break;
     }
     return null;
@@ -870,77 +891,143 @@ class WifiPage extends SectionPage { const WifiPage({super.key, required super.c
   @override State<WifiPage> createState() => _WifiState(); }
 class _WifiState extends State<WifiPage> with SectionState {
   final Map<String, TextEditingController> fields = {};
-  final Map<String, String> keys = {};
+  final Map<String, String> keys = {};      // field id -> router key name
+  final Map<String, String> fieldEp = {};   // field id -> route it came from
+  final Map<String, Map<String, dynamic>> fieldObj = {}; // id -> source object
+  final Map<String, String> labels = {};    // field id -> Arabic label
   @override void initState() { super.initState(); _load(); }
   bool _has(String id) => keys.containsKey(id);
-  Future<void> _load() async {
-    fields.clear(); keys.clear();
-    // Confirmed route first: /api/ntwk/wlaneffect
-    final hit = await client.tryEndpoints(RouterClient.wifiEps, ['wlan', 'wifi', 'ssid']);
-    if (hit == null || hit.obj == null) { sectionError('📶 إعدادات الواي فاي'); return; }
-    client.wifiEp = hit.ep;
-    client.wifiObj = _deepest(hit.data) ?? hit.obj;
-    void addAll() {
-      _addField('اسم الشبكة (SSID)', 'ssid', ['ssid']);
-      _addField('حالة الشبكة (ظاهرة/مخفية)', 'visibility',
-          ['ssidbroadcast', 'broadcastssid', 'ssidhide', 'hidessid',
-           'visibility', 'broadcast', 'hidden']);
-      _addField('الأمان (محمي/مفتوح)', 'security',
-          ['authmode', 'securitymode', 'encryptionmode', 'wpamode',
-           'security', 'encryption', 'auth']);
-      _addField('كلمة سر الواي فاي', 'pass',
-          ['password', 'psk', 'passphrase', 'wifikey', 'wpakey', 'key']);
-      _addField('القناة (0 أو auto = تلقائي)', 'channel',
-          ['currentchannel', 'channelnum', 'channum', 'channel']);
-      _addField('قوة الإشارة', 'power', ['txpower', 'power', 'signal', 'strength']);
-      _addField('حد الأجهزة المتصلة', 'maxsta',
-          ['maxstation', 'maxsta', 'maxclient', 'maxuser', 'maxassoc',
-           'stationnum', 'accessnumber', 'maxnumber', 'limitnumber']);
-      _addField('حد سرعة الواي فاي (ميجابت/ثانية)', 'rate',
-          ['ratelimit', 'speedlimit', 'bandwidthlimit', 'maxrate',
-           'limitrate', 'wlanrate', 'bandwidth']);
+  bool get _coreComplete =>
+      _has('ssid') && _has('pass') && _has('channel') && _has('maxsta');
+
+  // Field specs: id, label, key needles (best first), excluded substrings.
+  // Exclusions stop look-alikes winning, e.g. AutoChannelEnable or
+  // ChannelWidth for the channel, SSIDAdvertisementEnabled for the SSID.
+  static const _specs = <(String, String, List<String>, List<String>)>[
+    ('ssid', 'اسم الشبكة (SSID)', ['ssid', 'networkname', 'wlanname'],
+        ['broadcast', 'hide', 'hidden', 'advertisement', 'enable', 'index']),
+    ('visibility', 'حالة الشبكة (ظاهرة/مخفية)',
+        ['ssidbroadcast', 'broadcastssid', 'ssidhide', 'hidessid',
+         'visibility', 'broadcast', 'hidden'], []),
+    ('security', 'الأمان (محمي/مفتوح)',
+        ['authmode', 'securitymode', 'encryptionmode', 'wpamode',
+         'security', 'encryption', 'auth'], ['key', 'password']),
+    ('pass', 'كلمة سر الواي فاي',
+        ['password', 'psk', 'passphrase', 'presharedkey', 'wifikey',
+         'wpakey', 'key'], ['index', 'length', 'type']),
+    ('channel', 'القناة (0 أو auto = تلقائي)',
+        ['currentchannel', 'channelnum', 'channum', 'channel'],
+        ['width', 'auto', 'enable', 'inuse', 'list', 'available', 'band']),
+    ('power', 'قوة الإشارة', ['txpower', 'power', 'signal', 'strength'],
+        ['enable']),
+    ('maxsta', 'حد الأجهزة المتصلة',
+        ['maxstation', 'maxsta', 'maxclient', 'maxuser', 'maxassoc',
+         'stationnum', 'accessnumber', 'maxnumber', 'limitnumber'], []),
+    ('rate', 'حد سرعة الواي فاي (ميجابت/ثانية)',
+        ['ratelimit', 'speedlimit', 'bandwidthlimit', 'maxrate',
+         'limitrate', 'wlanrate', 'bandwidth'], ['enable']),
+  ];
+
+  /// Search every object in a router reply (fields may be split across
+  /// nested objects), exact key match first, then prefix, then contains.
+  void _absorb(dynamic data, String ep) {
+    final objs = <Map<String, dynamic>>[];
+    collectObjects(data, objs);
+    for (final (id, label, needles, exclude) in _specs) {
+      if (_has(id)) continue;
+      String? bestKey; Map<String, dynamic>? bestObj; var bestScore = -1;
+      for (final o in objs) {
+        for (final k in o.keys) {
+          final v = o[k];
+          if (v == null || v is Map || v is List) continue;
+          final lk = k.toLowerCase();
+          if (exclude.any(lk.contains)) continue;
+          for (var i = 0; i < needles.length; i++) {
+            final n = needles[i];
+            int? score;
+            if (lk == n) { score = 100 - i; }
+            else if (lk.startsWith(n)) { score = 60 - i; }
+            else if (lk.contains(n)) { score = 30 - i; }
+            if (score != null && score > bestScore) {
+              bestScore = score; bestKey = k; bestObj = o;
+            }
+          }
+        }
+      }
+      if (bestKey != null && bestObj != null) {
+        keys[id] = bestKey;
+        fieldEp[id] = ep;
+        fieldObj[id] = bestObj;
+        labels[id] = label;
+        fields[label] =
+            TextEditingController(text: '${bestObj[bestKey] ?? ''}');
+      }
     }
-    addAll();
-    // SSID / password / device limit may live on another real wlan service.
-    // Extract routes from the router interface files once, then merge any
-    // wlan route that answers. No guessed paths, no 404 wall.
-    if (!_has('ssid') || !_has('pass') || !_has('maxsta') ||
-        !_has('channel') || !_has('rate')) {
-      if (!client.discoveryDone) await client.discoverApis();
+    // Keep a merged view for display; never log values to diagnostics.
+    final merged = <String, dynamic>{...?client.wifiObj};
+    for (final id in keys.keys) {
+      merged[keys[id]!] = fieldObj[id]![keys[id]!];
+    }
+    if (merged.isNotEmpty) client.wifiObj = merged;
+    client.diag['خانات الواي فاي'] =
+        'لقينا: ${keys.keys.join('، ')}${_coreComplete ? '' : ' — ناقص: ${['ssid', 'pass', 'channel', 'maxsta'].where((i) => !_has(i)).join('، ')}'}';
+  }
+
+  Future<bool> _tryRoute(String ep) async {
+    try {
+      final resp = await client.http('GET', ep, timeoutSec: 6);
+      final data = client.parseAny(resp);
+      if (data == null || client.isError(data)) {
+        client.diag[ep] = '❌ رد غير صالح';
+        return false;
+      }
+      client.successEps[ep] = '✅ رد بنجاح';
+      client.diag[ep] = '✅ رد بنجاح';
+      client.failedEps.remove(ep);
+      _absorb(data, ep);
+      return true;
+    } catch (ex) {
+      client.diag[ep] = '❌ ${client.shortErr(ex)}';
+      return false;
+    }
+  }
+
+  Future<void> _load() async {
+    fields.clear(); keys.clear(); fieldEp.clear(); fieldObj.clear();
+    labels.clear();
+    client.wifiObj = null;
+    // 1) Confirmed route first, both slash forms (the slash form is the
+    //    one that answered on this router). Never blacklisted.
+    var anyHit = false;
+    for (final ep in RouterClient.wifiEps) {
+      if (await _tryRoute(ep)) { anyHit = true; client.wifiEp = ep; break; }
+    }
+    // 2) Missing core fields (incl. channel): deep discovery runs
+    //    automatically the first time, no button press needed.
+    var autoScanned = false;
+    if (!_coreComplete) {
+      if (!client.discoveryDone) {
+        autoScanned = true;
+        await client.discoverApis();
+      }
       final routes = client.discoveredApis.where((e) {
         final l = e.toLowerCase();
         return (l.contains('wlan') || l.contains('wifi') || l.contains('ssid')) &&
-            e != client.wifiEp && !client.failedEps.contains(e);
-      }).take(8).toList();
+            !RouterClient.wifiEps.contains(e) &&
+            !e.contains('logout') && !e.contains('user_login');
+      }).take(12).toList();
       for (final ep in routes) {
-        if (_has('ssid') && _has('pass') && _has('maxsta') &&
-            _has('channel') && _has('rate')) break;
-        try {
-          final resp = await client.http('GET', ep, timeoutSec: 5);
-          final data = client.parseAny(resp);
-          if (data == null || client.isError(data)) continue;
-          client.successEps[ep] = '✅ رد بنجاح';
-          client.diag[ep] = '✅ رد بنجاح';
-          final obj = _deepest(data);
-          if (obj == null) continue;
-          // Merge only fields we still miss; keep wlaneffect as write target
-          // unless this route is the one carrying the editable fields.
-          final before = keys.length;
-          final saved = client.wifiObj;
-          client.wifiObj = obj;
-          addAll();
-          if (keys.length > before) {
-            client.wifiEp = ep;
-            client.wifiObj = {...?saved, ...obj};
-          } else {
-            client.wifiObj = saved;
-          }
-        } catch (ex) {
-          client.failedEps.add(ep);
-          client.diag[ep] = '❌ ${client.shortErr(ex)}';
-        }
+        if (_coreComplete) break;
+        if (await _tryRoute(ep)) anyHit = true;
       }
     }
+    // 3) Still nothing: session may have expired; re-login and retry once.
+    if (!anyHit && client.sessionPass.isNotEmpty && await client.relogin()) {
+      for (final ep in RouterClient.wifiEps) {
+        if (await _tryRoute(ep)) { anyHit = true; client.wifiEp = ep; break; }
+      }
+    }
+    if (!anyHit) { sectionError('📶 إعدادات الواي فاي'); return; }
     final missing = <String>[
       if (!_has('ssid')) 'اسم الشبكة',
       if (!_has('pass')) 'كلمة السر',
@@ -949,59 +1036,45 @@ class _WifiState extends State<WifiPage> with SectionState {
     ];
     final sb = StringBuffer('📶 إعدادات الواي فاي\n\n');
     if (_has('channel')) {
-      final cur = fields['القناة (0 أو auto = تلقائي)']?.text.trim() ?? '';
+      final cur = fields[labels['channel']]?.text.trim() ?? '';
       sb.writeln('📡 القناة الحالية: ${cur == '0' || cur.toLowerCase() == 'auto' ? 'تلقائي' : cur}\n');
     }
-    sb.writeln(pretty(client.wifiObj));
+    if (client.wifiObj != null) sb.writeln(pretty(client.wifiObj));
     if (missing.isNotEmpty) {
-      sb.writeln('\n⚠️ الراوتر ما بعتش: ${missing.join('، ')} في الردود اللي وصلتنا، '
-          'فمش هنعرض خانات فاضية أو أخطاء 404. '
-          'دوس «فحص عميق» تحت عشان نستخرج خدمة الواي فاي من ملفات الراوتر ونجرب تاني.');
+      sb.writeln('\n⚠️ الراوتر ما بعتش: ${missing.join('، ')} في الردود اللي وصلتنا'
+          '${autoScanned ? ' حتى بعد الفحص العميق التلقائي' : ''}. '
+          'دوس «فحص عميق» تحت عشان نعيد الاستخراج من ملفات الراوتر ونجرب تاني، '
+          'ولو لسه ناقصة ابعت سكرين شوت من «التشخيص».');
     }
     setInfo(sb.toString());
   }
-  Map<String, dynamic>? _deepest(dynamic data) {
-    final all = <Map<String, dynamic>>[];
-    collectObjects(data, all);
-    Map<String, dynamic>? best; var bestScore = -1;
-    for (final o in all) {
-      var score = 0;
-      for (final k in o.keys) {
-        final lk = k.toLowerCase();
-        if (lk.contains('ssid')) score += 3;
-        if (lk.contains('channel')) score += 2;
-        if (lk.contains('password') || lk.contains('key')) score += 1;
-        if (lk.contains('station') || lk.contains('max')) score += 1;
-      }
-      if (score > bestScore) { bestScore = score; best = o; }
-    }
-    return bestScore > 0 ? best : null;
-  }
-  void _addField(String label, String id, List<String> needles) {
-    final key = findKey(client.wifiObj, needles);
-    if (key == null) return;
-    keys[id] = key;
-    fields[label] = TextEditingController(text: '${client.wifiObj![key] ?? ''}');
-  }
+
   Future<void> _save() async {
     if (!await confirmDialog(context, 'حفظ إعدادات الواي فاي',
         'هيتطبق التعديل على الراوتر، والأجهزة ممكن تفصل وتتصل تاني. متأكد؟')) return;
     setState(() => loading = true);
     try {
-      final data = Map<String, dynamic>.from(client.wifiObj!);
-      fields.forEach((label, c) {
-        final id = keys.keys.firstWhere((k) => fields[label] == c, orElse: () => '');
-        final key = keys[id];
-        if (key == null) return;
-        final old = data[key], v = c.text.trim();
+      // Write each field back to the route/object it came from.
+      final byEp = <String, Map<String, dynamic>>{};
+      for (final id in keys.keys) {
+        final ep = fieldEp[id]!;
+        final data = byEp.putIfAbsent(
+            ep, () => Map<String, dynamic>.from(fieldObj[id]!));
+        final key = keys[id]!;
+        final old = fieldObj[id]![key];
+        final v = fields[labels[id]]?.text.trim() ?? '';
         if (old is num) { data[key] = int.tryParse(v) ?? v; }
         else if (old is bool) { data[key] = v.toLowerCase() == 'true'; }
         else { data[key] = v; }
-      });
-      final resp = await client.writeTo(client.wifiEp!, data);
-      setInfo(client.writeOk(resp)
+      }
+      var ok = true; var lastResp = '';
+      for (final e in byEp.entries) {
+        lastResp = await client.writeTo(e.key, e.value);
+        if (!client.writeOk(lastResp)) ok = false;
+      }
+      setInfo(ok
           ? '📶 اتحفظت الإعدادات بنجاح ✅\n\nلو غيّرت اسم الشبكة أو كلمة السر، اتصل بالشبكة الجديدة من موبايلك.'
-          : '📶 الحفظ ما تمش.\nرد الراوتر:\n$resp\n\nافتح «تشخيص» وابعت سكرين شوت.');
+          : '📶 الحفظ ما تمش.\nرد الراوتر:\n$lastResp\n\nافتح «تشخيص» وابعت سكرين شوت.');
     } catch (ex) {
       setInfo('حصلت مشكلة في الحفظ: ${client.shortErr(ex)}');
     }
@@ -1175,6 +1248,10 @@ class _WifiState extends State<WifiPage> with SectionState {
     const SizedBox(height: 12),
     FilledButton(onPressed: () async {
       setState(() => loading = true);
+      client.failedEps.removeWhere((e) =>
+          e.toLowerCase().contains('wlan') ||
+          e.toLowerCase().contains('wifi') ||
+          e.toLowerCase().contains('ssid'));
       await client.discoverApis(force: true);
       await _load();
     }, child: const Text('🔍 فحص عميق لخدمة الواي فاي')),
@@ -1211,7 +1288,7 @@ class _DevicesState extends State<DevicesPage> with SectionState {
     _refreshing = true;
     try {
       dynamic data;
-      for (var attempt = 0; attempt < 2; attempt++) {
+      for (var attempt = 0; attempt < 3; attempt++) {
         try {
           final resp = await client.http('GET', '/api/system/HostInfo', timeoutSec: 8);
           data = client.parseAny(resp);
