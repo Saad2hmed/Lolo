@@ -67,6 +67,7 @@ class RouterClient {
   final List<String> fetchedFiles = [];
   Map<String, dynamic>? cachedDev, cachedLan;
   String knownDev = 'لسه ما اتجربش', knownLan = 'لسه ما اتجربش';
+  String lastHttpDiag = '';
   String? wifiEp, dnsEp;
   Map<String, dynamic>? wifiObj, dnsObj;
 
@@ -107,7 +108,11 @@ class RouterClient {
       if (cookie.isNotEmpty) req.headers.set('Cookie', cookie);
       if (body != null) {
         req.headers.set('Content-Type', ctype ?? 'application/json');
-        req.add(utf8.encode(body));
+        final bodyBytes = utf8.encode(body);
+        // The router does not understand chunked request bodies; Java's
+        // HttpURLConnection sent a Content-Length, so do the same here.
+        req.contentLength = bodyBytes.length;
+        req.add(bodyBytes);
       }
       final resp = await req.close().timeout(const Duration(seconds: 30));
       // Merge every Set-Cookie by name; never let one reply wipe the session.
@@ -126,8 +131,12 @@ class RouterClient {
       if (data.length > 2 && data[0] == 0x1F && data[1] == 0x8B) {
         try { data = gzip.decode(data); } catch (_) {}
       }
+      final text = utf8.decode(data, allowMalformed: true);
+      final snippet = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+      lastHttpDiag = 'حالة ${resp.statusCode}، نوع ${resp.headers.contentType ?? '؟'}، '
+          'طول ${text.length}، أوله: ${snippet.length > 100 ? snippet.substring(0, 100) : snippet}';
       if (resp.statusCode >= 400) throw Exception('الراوتر رد بخطأ ${resp.statusCode}');
-      return utf8.decode(data, allowMalformed: true);
+      return text;
     } finally {
       client.close(force: true);
     }
@@ -159,7 +168,7 @@ class RouterClient {
 
   Map<String, dynamic> unwrap(String resp) {
     final a = resp.indexOf('{'), b = resp.lastIndexOf('}');
-    if (a < 0 || b < a) throw Exception('رد غير مفهوم من الراوتر');
+    if (a < 0 || b < a) throw Exception('رد غير مفهوم من الراوتر [$lastHttpDiag]');
     return jsonDecode(resp.substring(a, b + 1)) as Map<String, dynamic>;
   }
 
@@ -371,7 +380,7 @@ class RouterClient {
     if (ex is HandshakeException) return 'مشكلة في الاتصال الآمن بالراوتر';
     if (ex is SocketException) return 'مش قادر أوصل للراوتر على الشبكة';
     var m = ex.toString().replaceFirst('Exception: ', '');
-    return m.length > 60 ? m.substring(0, 60) : m;
+    return m.length > 220 ? m.substring(0, 220) : m;
   }
 
   /// Successful endpoints first, then discovered matches, then candidates.
