@@ -49,7 +49,12 @@ ThemeData shabaktyTheme(Brightness b) {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)))),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      labelStyle: const TextStyle(color: brown),
+      fillColor: dark ? const Color(0xFF241A14) : const Color(0xFFFFFBF4),
+      labelStyle: TextStyle(color: dark ? goldSoft : brownDark,
+          fontSize: 16, fontWeight: FontWeight.w600),
+      hintStyle: TextStyle(color: dark ? const Color(0xFFCBB9A6) : brown),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: dark ? brown : gold, width: 1.2)),
       focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: gold, width: 2)),
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(14),
@@ -727,16 +732,26 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final sections = <(IconData, String, String, Widget)>[
-      (Icons.people_alt_outlined, 'الأجهزة المتصلة', 'شوف واحظر أي جهاز', DevicesPage(client: client)),
-      (Icons.speed_outlined, 'الاستهلاك اليومي', 'كام جيجا النهاردة', UsagePage(client: client)),
-      (Icons.apartment_outlined, 'باقة WE الرسمية', 'المتبقي والتجديد من الشركة', WePage(client: client)),
-      (Icons.shield_outlined, 'حجب DNS', 'حماية وحجب المحتوى', DnsPage(client: client)),
-      (Icons.settings_outlined, 'إعدادات الواي فاي', 'القناة واسم الشبكة', WifiPage(client: client)),
-      (Icons.cable_outlined, 'معلومات خط DSL', 'حالة الخط والسرعة', DslPage(client: client)),
-      (Icons.restart_alt, 'إعادة تشغيل الراوتر', 'ريستارت عند الحاجة', RebootPage(client: client)),
-      (Icons.speed, 'اختبار سرعة الشبكة', 'تنزيل ورفع وبينج', SpeedPage(client: client)),
-      (Icons.monitor_heart_outlined, 'التشخيص', 'حالة الخدمات والمسارات', DiagPage(client: client)),
+    // Grouped by what Saad reaches for most: network first, then usage,
+    // then protection/control, then info.
+    final groups = <(String, List<(IconData, String, String, Widget)>)>[
+      ('الشبكة', [
+        (Icons.people_alt_outlined, 'الأجهزة المتصلة', 'شوف واحظر أي جهاز', DevicesPage(client: client)),
+        (Icons.wifi_outlined, 'إعدادات الواي فاي', 'القناة واسم الشبكة', WifiPage(client: client)),
+        (Icons.speed, 'اختبار السرعة', 'تنزيل ورفع وبينج', SpeedPage(client: client)),
+      ]),
+      ('الاستهلاك والباقة', [
+        (Icons.data_usage_outlined, 'الاستهلاك اليومي', 'كام جيجا النهاردة', UsagePage(client: client)),
+        (Icons.apartment_outlined, 'باقة WE الرسمية', 'المتبقي والتجديد', WePage(client: client)),
+      ]),
+      ('الحماية والتحكم', [
+        (Icons.shield_outlined, 'حجب DNS', 'حماية وحجب المحتوى', DnsPage(client: client)),
+        (Icons.restart_alt, 'إعادة تشغيل الراوتر', 'ريستارت عند الحاجة', RebootPage(client: client)),
+      ]),
+      ('معلومات', [
+        (Icons.cable_outlined, 'معلومات خط DSL', 'حالة الخط والسرعة', DslPage(client: client)),
+        (Icons.monitor_heart_outlined, 'التشخيص', 'حالة الخدمات والمسارات', DiagPage(client: client)),
+      ]),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -764,57 +779,150 @@ class _HomePageState extends State<HomePage> {
         padding: const EdgeInsets.all(16),
         children: [
           if (!client.loggedIn) ...[
+            const SizedBox(height: 8),
             Card(child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const Row(children: [Icon(Icons.router, color: gold, size: 32), SizedBox(width: 10), Text('تسجيل الدخول على الراوتر', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold))]),
+                Row(children: [
+                  Container(width: 56, height: 56,
+                    decoration: BoxDecoration(color: goldSoft, shape: BoxShape.circle,
+                        border: Border.all(color: gold, width: 1.5)),
+                    child: const Icon(Icons.router, color: brownDark, size: 30)),
+                  const SizedBox(width: 14),
+                  Expanded(child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('تسجيل الدخول على الراوتر',
+                        style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold,
+                            color: Theme.of(context).colorScheme.onSurface)),
+                    const SizedBox(height: 3),
+                    Text('بيانات دخول الراوتر نفسه، مرة واحدة',
+                        style: TextStyle(fontSize: 14, height: 1.4,
+                            color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                  ])),
+                ]),
+                const SizedBox(height: 24),
+                TextField(controller: userC,
+                    style: const TextStyle(fontSize: 17),
+                    decoration: const InputDecoration(
+                        labelText: 'اسم المستخدم',
+                        prefixIcon: Icon(Icons.person_outline, color: brown),
+                        contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 18))),
                 const SizedBox(height: 16),
-                TextField(controller: userC, decoration: const InputDecoration(labelText: 'اسم المستخدم')),
-                const SizedBox(height: 12),
                 TextField(controller: passC, obscureText: true,
-                    decoration: const InputDecoration(labelText: 'كلمة السر')),
+                    style: const TextStyle(fontSize: 17),
+                    decoration: const InputDecoration(
+                        labelText: 'كلمة السر',
+                        prefixIcon: Icon(Icons.lock_outline, color: brown),
+                        contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 18))),
+                const SizedBox(height: 6),
                 CheckboxListTile(
                   value: remember, onChanged: (v) => setState(() => remember = v ?? false),
-                  title: const Text('احفظ كلمة السر على الموبايل'), controlAffinity: ListTileControlAffinity.leading),
-                FilledButton(onPressed: busy ? null : _login,
-                    child: Text(busy ? 'جاري الاتصال...' : 'دخول')),
+                  title: Text('احفظ كلمة السر على الموبايل',
+                      style: TextStyle(fontSize: 15,
+                          color: Theme.of(context).colorScheme.onSurface)),
+                  controlAffinity: ListTileControlAffinity.leading,
+                  contentPadding: EdgeInsets.zero,
+                  activeColor: brown),
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                    onPressed: busy ? null : _login,
+                    icon: busy
+                        ? const SizedBox(width: 20, height: 20,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2.5, color: Colors.white))
+                        : const Icon(Icons.login),
+                    label: Text(busy ? 'جاري الاتصال...' : 'دخول')),
               ]),
             )),
-            const SizedBox(height: 12),
-            const Text('لازم موبايلك يكون متصل بواي فاي البيت عشان التطبيق يوصل للراوتر.',
-                textAlign: TextAlign.center),
+            const SizedBox(height: 18),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(Icons.wifi_outlined, size: 18,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant),
+              const SizedBox(width: 8),
+              Flexible(child: Text(
+                  'لازم موبايلك يكون متصل بواي فاي البيت عشان التطبيق يوصل للراوتر.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 14, height: 1.5,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant))),
+            ]),
           ] else ...[
-            Card(child: Padding(padding: const EdgeInsets.all(20),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('حالة الشبكة', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 6),
-                Text(client.cachedDev?['DeviceName'] != null
-                    ? 'متصل • ${client.cachedDev!['DeviceName']}'
-                    : 'متصل بالراوتر', style: const TextStyle(fontSize: 16, color: brown)),
-                const SizedBox(height: 14),
-                Container(padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 7),
-                  decoration: BoxDecoration(color: gold, borderRadius: BorderRadius.circular(24)),
-                  child: const Text('متصل ✅', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
-              ]))),
-            const SizedBox(height: 16),
-            for (final sec in sections) ...[
-              Card(child: InkWell(borderRadius: BorderRadius.circular(20),
-                onTap: () => _open(sec.$4),
-                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
-                  child: Row(children: [
-                    Container(width: 58, height: 58,
-                      decoration: BoxDecoration(color: goldSoft, shape: BoxShape.circle,
-                        border: Border.all(color: gold, width: 1.5)),
-                      child: Icon(sec.$1, size: 30, color: brownDark)),
-                    const SizedBox(width: 16),
-                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(sec.$2, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 3),
-                      Text(sec.$3, style: const TextStyle(fontSize: 14, color: brown)),
-                    ])),
-                    const Icon(Icons.chevron_left, color: brown),
-                  ])))),
+            // Clear status card: connected state at a glance.
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                    colors: [brownDark, brown],
+                    begin: Alignment.topRight, end: Alignment.bottomLeft),
+                borderRadius: BorderRadius.circular(24),
+                boxShadow: [BoxShadow(color: brown.withValues(alpha: 0.35),
+                    blurRadius: 14, offset: const Offset(0, 6))],
+              ),
+              child: Row(children: [
+                Container(width: 62, height: 62,
+                  decoration: BoxDecoration(color: goldSoft, shape: BoxShape.circle,
+                      border: Border.all(color: gold, width: 2)),
+                  child: const Icon(Icons.router, size: 34, color: brownDark)),
+                const SizedBox(width: 16),
+                Expanded(child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('حالة الشبكة',
+                      style: TextStyle(fontSize: 15, color: goldSoft)),
+                  const SizedBox(height: 2),
+                  const Text('متصل بالراوتر',
+                      style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold,
+                          color: Colors.white)),
+                  const SizedBox(height: 2),
+                  Text(client.cachedDev?['DeviceName'] != null
+                      ? '${client.cachedDev!['DeviceName']}'
+                      : 'كل الأقسام جاهزة تحت',
+                      style: const TextStyle(fontSize: 14, color: goldSoft)),
+                ])),
+                Container(width: 14, height: 14,
+                  decoration: const BoxDecoration(
+                      color: Color(0xFF4CAF50), shape: BoxShape.circle)),
+              ]),
+            ),
+            for (final group in groups) ...[
+              const SizedBox(height: 22),
+              Row(children: [
+                Container(width: 4, height: 20,
+                    decoration: BoxDecoration(color: gold,
+                        borderRadius: BorderRadius.circular(2))),
+                const SizedBox(width: 8),
+                Text(group.$1, style: const TextStyle(
+                    fontSize: 18, fontWeight: FontWeight.bold, color: brownDark)),
+              ]),
               const SizedBox(height: 12),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2, crossAxisSpacing: 12,
+                    mainAxisSpacing: 12, childAspectRatio: 1.05),
+                itemCount: group.$2.length,
+                itemBuilder: (_, i) {
+                  final sec = group.$2[i];
+                  return Card(child: InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: () => _open(sec.$4),
+                    child: Padding(padding: const EdgeInsets.all(16),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(width: 52, height: 52,
+                              decoration: BoxDecoration(color: goldSoft,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: gold, width: 1.5)),
+                              child: Icon(sec.$1, size: 28, color: brownDark)),
+                            const Spacer(),
+                            Text(sec.$2, style: const TextStyle(
+                                fontSize: 17, fontWeight: FontWeight.bold)),
+                            const SizedBox(height: 3),
+                            Text(sec.$3, style: const TextStyle(
+                                fontSize: 13, color: brown)),
+                          ]))));
+                },
+              ),
             ],
           ],
           if (status.isNotEmpty) ...[
