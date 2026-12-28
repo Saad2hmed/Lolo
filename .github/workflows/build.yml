@@ -16,13 +16,17 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Regenerate missing Android scaffold files
+      - name: Regenerate Android scaffold
         run: |
           cp lib/main.dart /tmp/main.dart.bak
           cp pubspec.yaml /tmp/pubspec.yaml.bak
+          cp android/app/src/main/AndroidManifest.xml /tmp/AndroidManifest.xml.bak
+          rm -rf android
           flutter create --platforms=android --project-name shabakty_flutter --org com.saad.shabakty .
           cp /tmp/main.dart.bak lib/main.dart
           cp /tmp/pubspec.yaml.bak pubspec.yaml
+          cp /tmp/AndroidManifest.xml.bak android/app/src/main/AndroidManifest.xml
+          flutter --version
       - run: flutter pub get
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
