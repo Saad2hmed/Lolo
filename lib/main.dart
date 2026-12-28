@@ -674,18 +674,30 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final sections = <(IconData, String, Color, Widget)>[
-      (Icons.wifi, 'إعدادات الواي فاي', Colors.purple, WifiPage(client: client)),
-      (Icons.phone_android, 'الأجهزة المتصلة', Colors.teal, DevicesPage(client: client)),
-      (Icons.cable, 'معلومات خط DSL', Colors.indigo, DslPage(client: client)),
-      (Icons.bar_chart, 'الاستهلاك', Colors.orange, UsagePage(client: client)),
-      (Icons.shield, 'DNS وحجب المواقع', Colors.blueGrey, DnsPage(client: client)),
-      (Icons.router, 'بيانات الراوتر', brown, InfoPage(client: client)),
-      (Icons.restart_alt, 'إعادة تشغيل الراوتر', Colors.red, RebootPage(client: client)),
-      (Icons.monitor_heart, 'التشخيص', Colors.green, DiagPage(client: client)),
+    final sections = <(IconData, String, String, Widget)>[
+      (Icons.people_alt_outlined, 'الأجهزة المتصلة', 'شوف واحظر أي جهاز', DevicesPage(client: client)),
+      (Icons.speed_outlined, 'الاستهلاك اليومي', 'كام جيجا النهاردة', UsagePage(client: client)),
+      (Icons.shield_outlined, 'حجب DNS', 'حماية وحجب المحتوى', DnsPage(client: client)),
+      (Icons.settings_outlined, 'إعدادات الواي فاي', 'القناة واسم الشبكة', WifiPage(client: client)),
+      (Icons.cable_outlined, 'معلومات خط DSL', 'حالة الخط والسرعة', DslPage(client: client)),
+      (Icons.router_outlined, 'بيانات الراوتر', 'الموديل والإصدار', InfoPage(client: client)),
+      (Icons.restart_alt, 'إعادة تشغيل الراوتر', 'ريستارت عند الحاجة', RebootPage(client: client)),
+      (Icons.monitor_heart_outlined, 'التشخيص', 'حالة الخدمات والمسارات', DiagPage(client: client)),
     ];
     return Scaffold(
-      appBar: AppBar(title: const Text('🤎 شبكتي — اتحكم في راوترك بنفسك')),
+      appBar: AppBar(
+        toolbarHeight: 92,
+        shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(bottom: Radius.circular(28))),
+        title: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(Icons.wifi, size: 34, color: goldSoft),
+          SizedBox(width: 12),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('شبكتي', style: TextStyle(fontSize: 30, fontWeight: FontWeight.bold, color: Colors.white)),
+            Text('اتحكم في راوترك بنفسك', style: TextStyle(fontSize: 14, color: goldSoft)),
+          ]),
+        ]),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -710,39 +722,59 @@ class _HomePageState extends State<HomePage> {
             const Text('لازم موبايلك يكون متصل بواي فاي البيت عشان التطبيق يوصل للراوتر.',
                 textAlign: TextAlign.center),
           ] else ...[
-            Card(color: goldSoft, child: const ListTile(
-              leading: Icon(Icons.check_circle, color: brownDark, size: 32),
-              title: Text('الاتصال تم ✅', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-              subtitle: Text('اختار قسم للتحكم في شبكتك'),
-            )),
-            const SizedBox(height: 12),
-            GridView.count(
-              crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.15,
-              children: [
-                for (final s in sections)
-                  Card(child: InkWell(
-                    borderRadius: BorderRadius.circular(20),
-                    onTap: () => _open(s.$4),
-                    child: Padding(padding: const EdgeInsets.all(12),
-                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                        Container(width: 64, height: 64,
-                          decoration: const BoxDecoration(color: goldSoft, shape: BoxShape.circle),
-                          child: Icon(s.$1, size: 34, color: brownDark)),
-                        const SizedBox(height: 12),
-                        Text(s.$2, textAlign: TextAlign.center,
-                            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: ink)),
-                      ])),
-                  )),
-              ],
-            ),
-          ],
+            Card(child: Padding(padding: const EdgeInsets.all(20),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('حالة الشبكة', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: ink)),
+                const SizedBox(height: 6),
+                Text(client.cachedDev?['DeviceName'] != null
+                    ? 'متصل • ${client.cachedDev!['DeviceName']}'
+                    : 'متصل بالراوتر', style: const TextStyle(fontSize: 16, color: brown)),
+                const SizedBox(height: 14),
+                Container(padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 7),
+                  decoration: BoxDecoration(color: gold, borderRadius: BorderRadius.circular(24)),
+                  child: const Text('متصل ✅', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+              ]))),
+            const SizedBox(height: 16),
+            for (final sec in sections) ...[
+              Card(child: InkWell(borderRadius: BorderRadius.circular(20),
+                onTap: () => _open(sec.$4),
+                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+                  child: Row(children: [
+                    Container(width: 58, height: 58,
+                      decoration: const BoxDecoration(color: goldSoft, shape: BoxShape.circle),
+                      child: Icon(sec.$1, size: 30, color: brownDark)),
+                    const SizedBox(width: 16),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(sec.$2, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: ink)),
+                      const SizedBox(height: 3),
+                      Text(sec.$3, style: const TextStyle(fontSize: 14, color: brown)),
+                    ])),
+                    const Icon(Icons.chevron_left, color: brown),
+                  ])))),
+              const SizedBox(height: 12),
+            ],
           if (status.isNotEmpty) ...[
             const SizedBox(height: 16),
             Text(status, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16)),
           ],
         ],
       ),
+      bottomNavigationBar: client.loggedIn
+          ? NavigationBar(
+              backgroundColor: Colors.white,
+              indicatorColor: goldSoft,
+              selectedIndex: 0,
+              onDestinationSelected: (i) {
+                if (i == 1) _open(DiagPage(client: client));
+                if (i == 2) _open(InfoPage(client: client));
+              },
+              destinations: const [
+                NavigationDestination(icon: Icon(Icons.home_outlined, color: brownDark), label: 'الرئيسية'),
+                NavigationDestination(icon: Icon(Icons.monitor_heart_outlined, color: brownDark), label: 'النشاط'),
+                NavigationDestination(icon: Icon(Icons.settings_outlined, color: brownDark), label: 'الإعدادات'),
+              ],
+            )
+          : null,
     );
   }
 }
