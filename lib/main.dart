@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
 
@@ -414,7 +415,8 @@ class RouterClient {
     if (force) fetchedFiles.clear(); // a forced deep scan must refetch
     try {
       final queue = <String>{'/html/wlan_setup_view.js', '/html/wlan_access_view.js',
-        '/html/wlan_wds_view.js', '/html/advance.html', '/', '/js/menu.js',
+        '/html/wlan_wds_view.js', '/html/wlan_basic_view.js', '/html/wlan_advance_view.js',
+        '/html/wlan_security_view.js', '/html/wifi_setup_view.js', '/html/wlan_view.js', '/html/advance.html', '/', '/js/menu.js',
         '/js/customer.js', '/js/exember.js', '/html/wizard/wizard.html',
         '/html/landevices_view.js', '/html/lan_setup_view.js', '/html/parent_control_view.js',
         '/html/network_security_view.js', '/html/network_service_view.js', '/html/device_info_view.js',
@@ -833,6 +835,11 @@ class _HomePageState extends State<HomePage> {
                                 strokeWidth: 2.5, color: Colors.white))
                         : const Icon(Icons.login),
                     label: Text(busy ? 'جاري الاتصال...' : 'دخول')),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                    onPressed: () => _open(const RouterPage()),
+                    icon: const Icon(Icons.open_in_browser),
+                    label: const Text('صفحة الراوتر')),
               ]),
             )),
             const SizedBox(height: 18),
@@ -951,6 +958,45 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
+// ---- Router web page (inside the app) ----
+class RouterPage extends StatefulWidget {
+  const RouterPage({super.key});
+  @override State<RouterPage> createState() => _RouterPageState();
+}
+class _RouterPageState extends State<RouterPage> {
+  late final WebViewController _ctl;
+  bool _loading = true;
+  @override void initState() {
+    super.initState();
+    _ctl = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setNavigationDelegate(NavigationDelegate(
+        onPageStarted: (_) { if (mounted) setState(() => _loading = true); },
+        onPageFinished: (_) { if (mounted) setState(() => _loading = false); },
+        // The router uses a self-signed certificate; proceed only for it.
+        onSslAuthError: (error) async {
+          final host = error.certificate?.subject ?? '';
+          if (host.contains('192.168.1.1') || host.isEmpty) {
+            await error.proceed();
+          } else {
+            await error.cancel();
+          }
+        },
+      ))
+      ..loadRequest(Uri.parse('https://192.168.1.1/'));
+  }
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('🌐 صفحة الراوتر'), actions: [
+      IconButton(icon: const Icon(Icons.refresh),
+          onPressed: () => _ctl.reload()),
+    ]),
+    body: Stack(children: [
+      WebViewWidget(controller: _ctl),
+      if (_loading) const Center(child: CircularProgressIndicator()),
+    ]),
+  );
+}
+
 Future<bool> confirmDialog(BuildContext context, String title, String msg) async {
   final r = await showDialog<bool>(context: context, builder: (_) => Directionality(
     textDirection: TextDirection.rtl,
@@ -1007,35 +1053,44 @@ class _WifiState extends State<WifiPage> with SectionState {
   @override void initState() { super.initState(); _load(); }
   bool _has(String id) => keys.containsKey(id);
   bool get _coreComplete =>
-      _has('ssid') && _has('pass') && _has('channel') && _has('maxsta');
+      _has('ssid') && _has('pass') && _has('channel') && _has('maxsta') &&
+      _has('visibility') && _has('security');
 
   // Field specs: id, label, key needles (best first), excluded substrings.
   // Exclusions stop look-alikes winning, e.g. AutoChannelEnable or
   // ChannelWidth for the channel, SSIDAdvertisementEnabled for the SSID.
   static const _specs = <(String, String, List<String>, List<String>)>[
-    ('ssid', 'اسم الشبكة (SSID)', ['ssid', 'networkname', 'wlanname'],
-        ['broadcast', 'hide', 'hidden', 'advertisement', 'enable', 'index']),
+    ('ssid', 'اسم الشبكة (SSID)',
+        ['ssidname', 'wifiname', 'networkssid', 'ssid', 'networkname', 'wlanname'],
+        ['broadcast', 'hide', 'hidden', 'advertisement', 'enable', 'index', 'type']),
     ('visibility', 'حالة الشبكة (ظاهرة/مخفية)',
-        ['ssidbroadcast', 'broadcastssid', 'ssidhide', 'hidessid',
-         'visibility', 'broadcast', 'hidden'], []),
+        ['ssidbroadcastenable', 'ssidbroadcast', 'broadcastssid', 'broadcastenable',
+         'ssidhide', 'hidessid', 'ssidhidden', 'visibility', 'broadcast', 'hidden',
+         'advertise'], []),
     ('security', 'الأمان (محمي/مفتوح)',
-        ['authmode', 'securitymode', 'encryptionmode', 'wpamode',
-         'security', 'encryption', 'auth'], ['key', 'password']),
+        ['securitytype', 'authtype', 'authmode', 'securitymode', 'encryptionmode',
+         'encrypttype', 'wpamode', 'wpatype', 'security', 'encryption', 'auth', 'cipher'],
+        ['key', 'password', 'enable']),
     ('pass', 'كلمة سر الواي فاي',
-        ['password', 'psk', 'passphrase', 'presharedkey', 'wifikey',
-         'wpakey', 'key'], ['index', 'length', 'type']),
+        ['wpapsk', 'ssidpassword', 'wlanpassword', 'password', 'psk', 'passphrase',
+         'presharedkey', 'preshared', 'passkey', 'wifikey', 'wpakey', 'key'],
+        ['index', 'length', 'type', 'admin', 'login', 'user']),
     ('channel', 'القناة (0 أو auto = تلقائي)',
-        ['currentchannel', 'channelinuse', 'operatingchannel', 'wlanchannel',
-         'wifichannel', 'channelnumber', 'channelnum', 'channum', 'channel', 'chan'],
+        ['currentchannel', 'channelinuse', 'operatingchannel', 'radiochannel',
+         'workchannel', 'wlanchannel', 'wifichannel', 'channelnumber', 'channelnum',
+         'currentchan', 'operatingchan', 'channum', 'channel', 'chan'],
         ['width', 'enable', 'list', 'available', 'band', 'autochannel']),
     ('power', 'قوة الإشارة', ['txpower', 'power', 'signal', 'strength'],
         ['enable']),
     ('maxsta', 'حد الأجهزة المتصلة',
-        ['maxstation', 'maxsta', 'maxclient', 'maxuser', 'maxassoc',
-         'stationnum', 'accessnumber', 'maxnumber', 'limitnumber'], []),
+        ['maxstationnum', 'maxstations', 'maxstation', 'maxsta', 'maxclientnum',
+         'maxclient', 'maxuser', 'maxassoc', 'maxassociations', 'stationlimit',
+         'userlimit', 'maxconnect', 'accesslimit', 'stationnum', 'accessnumber',
+         'maxnumber', 'limitnumber'], []),
     ('rate', 'حد سرعة الواي فاي (ميجابت/ثانية)',
-        ['ratelimit', 'speedlimit', 'bandwidthlimit', 'maxrate',
-         'limitrate', 'wlanrate', 'bandwidth'], ['enable']),
+        ['ratelimitmbps', 'speedlimitmbps', 'ratelimit', 'speedlimit',
+         'bandwidthlimit', 'limitbandwidth', 'maxspeed', 'maxrate', 'limitrate',
+         'wlanrate', 'userrate', 'downratelimit', 'bandwidth'], ['enable']),
   ];
 
   /// Search every object in a router reply (fields may be split across
@@ -1085,7 +1140,7 @@ class _WifiState extends State<WifiPage> with SectionState {
     }
     if (merged.isNotEmpty) client.wifiObj = merged;
     client.diag['خانات الواي فاي'] =
-        'لقينا: ${keys.keys.join('، ')}${_coreComplete ? '' : ' — ناقص: ${['ssid', 'pass', 'channel', 'maxsta'].where((i) => !_has(i)).join('، ')}'}';
+        'لقينا: ${keys.keys.join('، ')}${_coreComplete ? '' : ' — ناقص: ${['ssid', 'pass', 'channel', 'maxsta', 'visibility', 'security', 'rate'].where((i) => !_has(i)).join('، ')}'}';
   }
 
   Future<bool> _tryRoute(String ep) async {
@@ -1135,10 +1190,10 @@ class _WifiState extends State<WifiPage> with SectionState {
           !e.contains('usbdevice')).toList()
         ..sort((a, b) {
           int rank(String e) { final l = e.toLowerCase();
-            return (l.contains('wlan') || l.contains('wifi') || l.contains('ssid')) ? 0 : 1; }
+            return (l.contains('wlan') || l.contains('wifi') || l.contains('ssid') || l.contains('radio')) ? 0 : 1; }
           return rank(a).compareTo(rank(b));
         });
-      final routes = all.take(20).toList();
+      final routes = all.take(30).toList();
       for (final ep in routes) {
         if (_coreComplete) break;
         if (await _tryRoute(ep)) anyHit = true;
@@ -1154,8 +1209,11 @@ class _WifiState extends State<WifiPage> with SectionState {
     final missing = <String>[
       if (!_has('ssid')) 'اسم الشبكة',
       if (!_has('pass')) 'كلمة السر',
+      if (!_has('visibility')) 'مخفية ولا ظاهرة',
+      if (!_has('security')) 'نوع الأمان',
       if (!_has('maxsta')) 'حد الأجهزة',
       if (!_has('channel')) 'القناة الحالية',
+      if (!_has('rate')) 'حد السرعة بالميجابت',
     ];
     final sb = StringBuffer('📶 إعدادات الواي فاي\n\n');
     if (_has('channel')) {
@@ -1230,7 +1288,7 @@ class _WifiState extends State<WifiPage> with SectionState {
           style: TextStyle(color: brown)),
       const SizedBox(height: 12),
     ],
-    if (keys.containsKey('channel')) ...[
+    if (true) ...[
       const Text('📡 تبديل القناة', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
       const SizedBox(height: 8),
       DropdownButtonFormField<String>(
@@ -1245,19 +1303,19 @@ class _WifiState extends State<WifiPage> with SectionState {
           for (var i = 1; i <= 13; i++)
             DropdownMenuItem(value: '$i', child: Text('قناة $i')),
         ],
-        onChanged: (v) {
+        onChanged: keys.containsKey('channel') ? (v) {
           if (v != null) {
             fields['القناة (0 أو auto = تلقائي)']?.text = v;
             setState(() {});
           }
-        },
+        } : null,
       ),
       const SizedBox(height: 12),
       const Text('اختار القناة وبعدين دوس «تطبيق» تحت.',
           style: TextStyle(color: brown)),
       const SizedBox(height: 12),
     ],
-    if (keys.containsKey('rate')) ...[
+    if (true) ...[
       const Text('🚦 حد سرعة الواي فاي (ميجابت/ثانية)',
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
       const SizedBox(height: 8),
@@ -1278,26 +1336,27 @@ class _WifiState extends State<WifiPage> with SectionState {
           DropdownMenuItem(value: '20', child: Text('20 ميجابت')),
           DropdownMenuItem(value: '50', child: Text('50 ميجابت')),
         ],
-        onChanged: (v) {
+        onChanged: keys.containsKey('rate') ? (v) {
           if (v != null) {
             fields['حد سرعة الواي فاي (ميجابت/ثانية)']?.text = v;
             setState(() {});
           }
-        },
+        } : null,
       ),
       const SizedBox(height: 8),
       const Text('اختار الحد وبعدين دوس «تطبيق» تحت. '
           'لو الراوتر بيقيس بوحدة تانية، القيمة هتتطبق زي ما هي في خانته.',
           style: TextStyle(color: brown)),
       const SizedBox(height: 12),
-    ] else if (fields.isNotEmpty) ...[
+    ],
+    if (!keys.containsKey('rate')) ...[
       const Text('🚦 حد سرعة الواي فاي بالميجابت: الراوتر ما بعتش خانة تحديد سرعة '
           'في ردوده، فممكن يكون مش بيدعمها من الخدمات اللي وصلنا لها. '
           'جرّب «فحص عميق» تحت، ولو لسه مش ظاهرة يبقى الراوتر مش بيدعمها هنا.',
           style: TextStyle(color: brown)),
       const SizedBox(height: 12),
     ],
-    if (keys.containsKey('visibility')) ...[
+    if (true) ...[
       const Text('👁️ حالة الشبكة', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
       const SizedBox(height: 8),
       DropdownButtonFormField<String>(
@@ -1324,7 +1383,7 @@ class _WifiState extends State<WifiPage> with SectionState {
       ),
       const SizedBox(height: 12),
     ],
-    if (keys.containsKey('security')) ...[
+    if (true) ...[
       const Text('🔒 الأمان', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
       const SizedBox(height: 8),
       DropdownButtonFormField<String>(
@@ -1352,6 +1411,17 @@ class _WifiState extends State<WifiPage> with SectionState {
           style: TextStyle(color: brown)),
       const SizedBox(height: 12),
     ],
+    for (final (id, label) in const [
+      ('ssid', 'اسم الشبكة (SSID)'),
+      ('pass', 'كلمة سر الواي فاي'),
+      ('maxsta', 'حد الأجهزة المتصلة'),
+    ])
+      if (!keys.containsKey(id)) ...[
+        TextField(enabled: false,
+            decoration: InputDecoration(labelText: label,
+                hintText: 'مش ظاهرة من الراوتر — دوس «فحص عميق» تحت')),
+        const SizedBox(height: 12),
+      ],
     for (final e in fields.entries.where((e) =>
         e.key != 'القناة (0 أو auto = تلقائي)' &&
         e.key != 'حالة الشبكة (ظاهرة/مخفية)' &&
