@@ -881,6 +881,12 @@ class _WifiState extends State<WifiPage> with SectionState {
     client.wifiObj = _deepest(hit.data) ?? hit.obj;
     void addAll() {
       _addField('اسم الشبكة (SSID)', 'ssid', ['ssid']);
+      _addField('حالة الشبكة (ظاهرة/مخفية)', 'visibility',
+          ['ssidbroadcast', 'broadcastssid', 'ssidhide', 'hidessid',
+           'visibility', 'broadcast', 'hidden']);
+      _addField('الأمان (محمي/مفتوح)', 'security',
+          ['authmode', 'securitymode', 'encryptionmode', 'wpamode',
+           'security', 'encryption', 'auth']);
       _addField('كلمة سر الواي فاي', 'pass',
           ['password', 'psk', 'passphrase', 'wifikey', 'wpakey', 'key']);
       _addField('القناة (0 أو auto = تلقائي)', 'channel',
@@ -1050,7 +1056,7 @@ class _WifiState extends State<WifiPage> with SectionState {
         },
       ),
       const SizedBox(height: 12),
-      const Text('اختار القناة وبعدين دوس «حفظ إعدادات الواي فاي» تحت.',
+      const Text('اختار القناة وبعدين دوس «تطبيق» تحت.',
           style: TextStyle(color: brown)),
       const SizedBox(height: 12),
     ],
@@ -1083,7 +1089,7 @@ class _WifiState extends State<WifiPage> with SectionState {
         },
       ),
       const SizedBox(height: 8),
-      const Text('اختار الحد وبعدين دوس «حفظ إعدادات الواي فاي» تحت. '
+      const Text('اختار الحد وبعدين دوس «تطبيق» تحت. '
           'لو الراوتر بيقيس بوحدة تانية، القيمة هتتطبق زي ما هي في خانته.',
           style: TextStyle(color: brown)),
       const SizedBox(height: 12),
@@ -1094,16 +1100,78 @@ class _WifiState extends State<WifiPage> with SectionState {
           style: TextStyle(color: brown)),
       const SizedBox(height: 12),
     ],
+    if (keys.containsKey('visibility')) ...[
+      const Text('👁️ حالة الشبكة', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8),
+      DropdownButtonFormField<String>(
+        value: () {
+          final cur = (fields['حالة الشبكة (ظاهرة/مخفية)']?.text.trim() ?? '').toLowerCase();
+          final hidden = cur.contains('hid') || cur == '0' || cur == 'false' || cur == 'off';
+          return hidden ? 'hidden' : 'visible';
+        }(),
+        decoration: const InputDecoration(labelText: 'الحالة'),
+        items: const [
+          DropdownMenuItem(value: 'visible', child: Text('ظاهرة')),
+          DropdownMenuItem(value: 'hidden', child: Text('مخفية')),
+        ],
+        onChanged: (v) {
+          if (v == null) return;
+          final old = fields['حالة الشبكة (ظاهرة/مخفية)']?.text.trim() ?? '';
+          final isBool = old.toLowerCase() == 'true' || old.toLowerCase() == 'false';
+          final isNum = int.tryParse(old) != null;
+          fields['حالة الشبكة (ظاهرة/مخفية)']?.text = isBool
+              ? '${v == 'visible'}'
+              : isNum ? (v == 'visible' ? '1' : '0') : v;
+          setState(() {});
+        },
+      ),
+      const SizedBox(height: 12),
+    ],
+    if (keys.containsKey('security')) ...[
+      const Text('🔒 الأمان', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8),
+      DropdownButtonFormField<String>(
+        value: () {
+          final cur = (fields['الأمان (محمي/مفتوح)']?.text.trim() ?? '').toLowerCase();
+          final open = cur.contains('open') || cur.contains('none') || cur == '0';
+          return open ? 'open' : 'protected';
+        }(),
+        decoration: const InputDecoration(labelText: 'نوع الأمان'),
+        items: const [
+          DropdownMenuItem(value: 'protected', child: Text('محمي بكلمة سر')),
+          DropdownMenuItem(value: 'open', child: Text('مفتوح (من غير كلمة سر)')),
+        ],
+        onChanged: (v) {
+          if (v == null) return;
+          if (v == 'open') {
+            fields['الأمان (محمي/مفتوح)']?.text = 'open';
+          }
+          setState(() {});
+        },
+      ),
+      const SizedBox(height: 8),
+      const Text('لو اخترت «مفتوح» الشبكة هتبقى من غير كلمة سر. '
+          'للرجوع لمحمي، اكتب كلمة السر ودوس تطبيق.',
+          style: TextStyle(color: brown)),
+      const SizedBox(height: 12),
+    ],
     for (final e in fields.entries.where((e) =>
         e.key != 'القناة (0 أو auto = تلقائي)' &&
+        e.key != 'حالة الشبكة (ظاهرة/مخفية)' &&
+        e.key != 'الأمان (محمي/مفتوح)' &&
         e.key != 'حد سرعة الواي فاي (ميجابت/ثانية)')) ...[
       TextField(controller: e.value, decoration: InputDecoration(labelText: e.key)),
       const SizedBox(height: 12),
     ],
     if (fields.isNotEmpty) ...[
-      FilledButton(onPressed: _save, child: const Text('💾 حفظ إعدادات الواي فاي')),
+      FilledButton(onPressed: _save, child: const Text('✅ تطبيق')),
       const SizedBox(height: 12),
     ],
+    OutlinedButton(onPressed: () async {
+      setState(() => loading = true);
+      await _load();
+    }, child: const Text('🔄 تحديث')),
+    const SizedBox(height: 12),
     FilledButton(onPressed: () async {
       setState(() => loading = true);
       await client.discoverApis(force: true);
@@ -1288,110 +1356,185 @@ class _DslState extends State<DslPage> with SectionState {
 class UsagePage extends SectionPage { const UsagePage({super.key, required super.client});
   @override State<UsagePage> createState() => _UsageState(); }
 class _UsageState extends State<UsagePage> with SectionState {
-  final usageC = TextEditingController();
-  final fromC = TextEditingController();
-  String _today() => DateTime.now().toIso8601String().substring(0, 10);
-  @override void initState() {
-    super.initState();
-    fromC.text = '${DateTime.now().toIso8601String().substring(0, 7)}-01';
-    _load();
-  }
-  void _collectTraffic(dynamic data, List<String> lines) {
-    if (data is Map<String, dynamic>) {
-      data.forEach((k, v) {
-        final lk = k.toLowerCase();
-        if ((lk.contains('byte') || lk.contains('traffic') || lk.contains('total')) && v is num) {
-          if (v > 0) lines.add('${arabicLabel(k)}: ${(v / 1000000000).toStringAsFixed(2)} جيجا');
-        } else { _collectTraffic(v, lines); }
-      });
-    } else if (data is List) {
-      for (final e in data) _collectTraffic(e, lines);
-    }
-  }
+  List<(String, double)> daily = [];
+  double? todayGb, monthGb, counterGb;
+  @override void initState() { super.initState(); _load(); }
+
   void _collectTotals(dynamic data, List<double> out) {
     if (data is Map<String, dynamic>) {
       data.forEach((k, v) {
         final lk = k.toLowerCase();
-        if ((lk.contains('byte') || lk.contains('traffic') || lk.contains('total')) && v is num && v > 0) {
+        if ((lk.contains('byte') || lk.contains('traffic') || lk.contains('total')) &&
+            v is num && v > 0) {
           out.add(v.toDouble());
-        } else { _collectTotals(v, out); }
+        } else {
+          _collectTotals(v, out);
+        }
       });
     } else if (data is List) {
       for (final e in data) _collectTotals(e, out);
     }
   }
-  Future<String> _dailyDelta(dynamic data) async {
-    final totals = <double>[];
-    _collectTotals(data, totals);
-    if (totals.isEmpty) return '';
-    final totalGb = totals.reduce(max) / 1000000000;
+
+  Future<void> _load() async {
+    // Automatic only: read the router cumulative counter from real routes
+    // (discovery over interface files), save the reading, and compute
+    // today / month from saved readings. No manual entry.
+    final hit = await client.tryEndpoints(
+        RouterClient.trafficEps, ['traffic', 'statistic', 'flow', 'wan']);
     final p = await SharedPreferences.getInstance();
-    final baseKey = 'router_base_${_today()}';
-    if (!p.containsKey(baseKey)) {
-      await p.setString(baseKey, '$totalGb');
-      return '\n📅 بداية تتبع النهاردة من دلوقتي، افتح القسم تاني بعد شوية عشان تشوف استهلاك اليوم.\n';
-    }
-    final baseGb = double.tryParse(p.getString(baseKey) ?? '0') ?? 0;
-    final todayGb = max(0.0, totalGb - baseGb);
-    await p.setString('usage_${_today()}', todayGb.toStringAsFixed(3));
-    return '\n📅 استهلاك النهاردة لحد دلوقتي: ${todayGb.toStringAsFixed(2)} جيجا (من عداد الراوتر)\n';
-  }
-  Future<String> _usageFrom(String from) async {
-    final p = await SharedPreferences.getInstance();
-    var sum = 0.0; var days = 0;
-    for (final key in p.getKeys()) {
-      if (key.startsWith('usage_') && key.substring(6).compareTo(from) >= 0) {
-        final v = double.tryParse('${p.get(key)}');
-        if (v != null) { sum += v; days++; }
+    final readings = <(DateTime, double)>[];
+    for (final r in p.getStringList('counter_readings') ?? <String>[]) {
+      final parts = r.split('|');
+      if (parts.length == 2) {
+        final t = DateTime.tryParse(parts[0]);
+        final v = double.tryParse(parts[1]);
+        if (t != null && v != null) readings.add((t, v));
       }
     }
-    if (days == 0) return 'ما فيش استهلاك مسجل من التاريخ ده.';
-    return 'المسجل: ${sum.toStringAsFixed(2)} جيجا في $days يوم.';
-  }
-  Future<void> _load() async {
-    final hit = await client.tryEndpoints(RouterClient.trafficEps, ['traffic', 'statistic', 'flow', 'wan']);
-    final sb = StringBuffer('📊 الاستهلاك\n\n');
-    var shown = false;
+    readings.sort((a, b) => a.$1.compareTo(b.$1));
+    double? counter;
     if (hit != null) {
-      final lines = <String>[];
-      _collectTraffic(hit.data, lines);
-      if (lines.isNotEmpty) { sb.writeln(lines.join('\n')); shown = true; }
+      final totals = <double>[];
+      _collectTotals(hit.data, totals);
+      if (totals.isNotEmpty) counter = totals.reduce(max) / 1000000000;
     }
-    if (shown) sb.write(await _dailyDelta(hit!.data));
-    if (!shown) sb.writeln('الراوتر مش بيبعت الاستهلاك من هنا، فتقدر تسجله يدويًا تحت.');
-    sb.writeln('\nالشهر ده: ${await _usageFrom('${_today().substring(0, 7)}-01')}');
-    setInfo(sb.toString());
+    if (counter != null) {
+      counterGb = counter;
+      final now = DateTime.now();
+      // Router reboot resets the counter: start a fresh baseline then.
+      if (readings.isNotEmpty && counter < readings.last.$2) readings.clear();
+      readings.add((now, counter));
+      final cutoff = now.subtract(const Duration(days: 62));
+      readings.removeWhere((r) => r.$1.isBefore(cutoff));
+      await p.setStringList('counter_readings',
+          readings.map((r) => '${r.$1.toIso8601String()}|${r.$2}').toList());
+    }
+    double? since(DateTime from) {
+      if (readings.length < 2) return null;
+      final base = readings.lastWhere((r) => !r.$1.isAfter(from),
+          orElse: () => readings.first);
+      final v = readings.last.$2 - base.$2;
+      return v < 0 ? 0 : v;
+    }
+    final now = DateTime.now();
+    todayGb = since(DateTime(now.year, now.month, now.day));
+    monthGb = since(DateTime(now.year, now.month, 1));
+    daily = [];
+    for (var i = 13; i >= 0; i--) {
+      final d = DateTime(now.year, now.month, now.day - i);
+      final end = d.add(const Duration(days: 1));
+      final inDay = readings.where((r) => !r.$1.isBefore(d) && r.$1.isBefore(end)).toList();
+      var v = 0.0;
+      if (inDay.isNotEmpty) {
+        final before = readings.lastWhere((r) => r.$1.isBefore(d),
+            orElse: () => inDay.first);
+        v = max(0.0, inDay.last.$2 - before.$2);
+      }
+      daily.add(('${d.day}/${d.month}', v));
+    }
+    if (counter == null && readings.isEmpty) {
+      setInfo('📊 استهلاك الجيجات\n\n'
+          '⚠️ الراوتر مش بيبعت عداد استهلاك تراكمي من الخدمات اللي وصلنا لها، '
+          'فمش قادرين نحسب الاستهلاك أوتوماتيك لحد دلوقتي.\n\n'
+          'البديل العملي: دوس «فحص عميق» تحت عشان نستخرج خدمة العداد من ملفات الراوتر، '
+          'ولو لسه ما ظهرتش يبقى الاستهلاك الدقيق عند شركة النت في حسابك عندهم.');
+    } else {
+      setInfo('📊 استهلاك الجيجات (أوتوماتيك من عداد الراوتر)\n\n'
+          '${counterGb != null ? 'عداد الراوتر التراكمي: ${counterGb!.toStringAsFixed(2)} جيجا\n' : ''}'
+          'النهاردة: ${todayGb == null ? 'لسه بنجمع قراءات' : '${todayGb!.toStringAsFixed(2)} جيجا'}\n'
+          'الشهر ده: ${monthGb == null ? 'لسه بنجمع قراءات' : '${monthGb!.toStringAsFixed(2)} جيجا'}\n\n'
+          'كل ما تفتح القسم بنسجل قراءة، والحساب بيبقى أدق مع الوقت. '
+          'لو الراوتر اترستر العداد بيبدأ من جديد وبنبدأ أساس جديد لوحدنا.');
+    }
   }
-  @override Widget build(BuildContext context) => body('📊 الاستهلاك', [
-    const Text('استهلاك النهاردة بالجيجا (يدوي)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-    const SizedBox(height: 8),
-    TextField(controller: usageC, keyboardType: const TextInputType.numberWithOptions(decimal: true)),
-    const SizedBox(height: 12),
-    FilledButton(onPressed: () async {
-      final gb = double.tryParse(usageC.text.trim());
-      if (gb == null) { setInfo('اكتب رقم صحيح بالجيجا، زي 2.5'); return; }
-      final p = await SharedPreferences.getInstance();
-      await p.setString('usage_${_today()}', '$gb');
-      usageC.clear();
-      setInfo('📊 الاستهلاك\n\nاتسجل استهلاك النهاردة: $gb جيجا ✅\n\nالشهر ده: ${await _usageFrom('${_today().substring(0, 7)}-01')}');
-    }, child: const Text('حفظ استهلاك النهاردة')),
-    const SizedBox(height: 20),
-    const Text('الاستهلاك من تاريخ (سنة-شهر-يوم)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-    const SizedBox(height: 8),
-    TextField(controller: fromC),
-    const SizedBox(height: 12),
-    FilledButton(onPressed: () async {
-      final from = fromC.text.trim();
-      setInfo('📊 الاستهلاك من $from\n\n${await _usageFrom(from)}\n\nالشهر ده: ${await _usageFrom('${_today().substring(0, 7)}-01')}');
-    }, child: const Text('احسب من التاريخ ده')),
-  ]);
+
+  @override Widget build(BuildContext context) {
+    final maxV = daily.fold<double>(0, (m, e) => max(m, e.$2));
+    return body('📊 استهلاك الجيجات', [
+      if (daily.any((e) => e.$2 > 0)) ...[
+        const Text('آخر 14 يوم (جيجا)',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 140,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (final e in daily)
+                Expanded(child: Column(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Text(e.$2 > 0 ? e.$2.toStringAsFixed(1) : '',
+                        style: const TextStyle(fontSize: 10)),
+                    const SizedBox(height: 4),
+                    Container(
+                      height: maxV == 0 ? 2 : 8 + 84 * (e.$2 / maxV),
+                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                      decoration: BoxDecoration(
+                        color: gold,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(e.$1, style: const TextStyle(fontSize: 9)),
+                  ],
+                )),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+      ],
+      FilledButton(onPressed: () async {
+        setState(() => loading = true);
+        await _load();
+      }, child: const Text('🔄 تحديث القراءة')),
+      const SizedBox(height: 12),
+      OutlinedButton(onPressed: () async {
+        setState(() => loading = true);
+        await client.discoverApis(force: true);
+        await _load();
+      }, child: const Text('🔍 فحص عميق لخدمة العداد')),
+    ]);
+  }
 }
 
 // ---- DNS ----
 class DnsPage extends SectionPage { const DnsPage({super.key, required super.client});
   @override State<DnsPage> createState() => _DnsState(); }
 class _DnsState extends State<DnsPage> with SectionState {
+  static const servers = <(String, String, String)>[
+    ('Google', '8.8.8.8', '8.8.4.4'),
+    ('Cloudflare', '1.1.1.1', '1.0.0.1'),
+    ('Quad9', '9.9.9.9', '149.112.112.112'),
+    ('Norton', '199.85.126.10', '199.85.127.10'),
+    ('Yandex', '77.88.8.8', '77.88.8.1'),
+    ('🚫 حاجب إباحي Norton', '199.85.126.20', '199.85.127.20'),
+    ('🚫 حاجب إباحي Yandex', '77.88.8.7', '77.88.8.3'),
+    ('🚫 حاجب إباحي OpenDNS', '208.67.222.123', '208.67.220.123'),
+    ('🚫 حاجب إباحي Cloudflare', '1.1.1.3', '1.0.0.3'),
+    ('🚫 حجب إباحي CleanBrowsing', '185.228.168.168', '185.228.169.168'),
+    ('DNS شركة النت (تلقائي)', '', ''),
+  ];
+  final primaryC = TextEditingController();
+  final secondaryC = TextEditingController();
+  final Map<String, String> pings = {};
+  String selected = '';
   @override void initState() { super.initState(); _load(); }
+  Future<void> _ping(String ip) async {
+    if (ip.isEmpty) return;
+    setState(() => pings[ip] = '...');
+    final sw = Stopwatch()..start();
+    try {
+      final s = await Socket.connect(ip, 53,
+          timeout: const Duration(seconds: 3));
+      sw.stop();
+      s.destroy();
+      if (mounted) setState(() => pings[ip] = '${sw.elapsedMilliseconds}ms');
+    } catch (_) {
+      if (mounted) setState(() => pings[ip] = 'ما ردش');
+    }
+  }
   Future<void> _load() async {
     final hit = await client.tryEndpoints(RouterClient.dnsEps, ['dns', 'dhcp']);
     if (hit != null && hit.obj != null) {
@@ -1442,24 +1585,53 @@ class _DnsState extends State<DnsPage> with SectionState {
       setInfo('حصلت مشكلة في تغيير DNS: ${client.shortErr(ex)}');
     }
   }
-  Widget _btn(String text, String p, String s) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: FilledButton(
-      style: FilledButton.styleFrom(backgroundColor: Colors.indigo.shade800),
-      onPressed: () async {
-        if (await confirmDialog(context, 'تغيير DNS',
-            'هيتغير DNS الراوتر إلى: ${p.isEmpty ? 'تلقائي' : p}\nالأجهزة ممكن تحتاج تفصل وتتصل تاني. متأكد؟')) {
-          _apply(p, s);
-        }
-      },
-      child: Text(text)),
-  );
-  @override Widget build(BuildContext context) => body('🛡️ DNS وحجب المواقع', [
-    _btn('🚫 حجب المواقع الإباحية (CleanBrowsing)', '185.228.168.168', '185.228.169.168'),
-    _btn('🚫 حجب إباحي + أمان (Family Filter)', '185.228.168.10', '185.228.169.10'),
-    _btn('Google DNS (8.8.8.8)', '8.8.8.8', '8.8.4.4'),
-    _btn('Cloudflare DNS (1.1.1.1)', '1.1.1.1', '1.0.0.1'),
-    _btn('تلقائي من الشركة', '', ''),
+  @override Widget build(BuildContext context) => body('🛡️ DNS وحجب إباحي', [
+    const Text('اختار سيرفر DNS، وقيس البنج، وبعدين دوس تطبيق',
+        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+    const SizedBox(height: 8),
+    for (final s in servers)
+      Card(child: ListTile(
+        leading: Radio<String>(
+          value: s.$1,
+          groupValue: selected,
+          onChanged: (v) => setState(() {
+            selected = v ?? '';
+            primaryC.text = s.$2;
+            secondaryC.text = s.$3;
+          }),
+        ),
+        title: Text(s.$1),
+        subtitle: Text(s.$2.isEmpty ? 'تلقائي من الشركة' : '${s.$2} / ${s.$3}'),
+        trailing: s.$2.isEmpty
+            ? null
+            : TextButton(
+                onPressed: () => _ping(s.$2),
+                child: Text(pings[s.$2] ?? 'بنج')),
+        onTap: () => setState(() {
+          selected = s.$1;
+          primaryC.text = s.$2;
+          secondaryC.text = s.$3;
+        }),
+      )),
+    const SizedBox(height: 12),
+    TextField(controller: primaryC,
+        decoration: const InputDecoration(labelText: 'DNS الأساسي')),
+    const SizedBox(height: 12),
+    TextField(controller: secondaryC,
+        decoration: const InputDecoration(labelText: 'DNS الثانوي')),
+    const SizedBox(height: 12),
+    FilledButton(onPressed: () async {
+      if (await confirmDialog(context, 'تغيير DNS',
+          'هيتغير DNS الراوتر إلى: ${primaryC.text.trim().isEmpty ? 'تلقائي من الشركة' : primaryC.text.trim()}\n'
+          'الأجهزة ممكن تحتاج تفصل وتتصل تاني. متأكد؟')) {
+        _apply(primaryC.text.trim(), secondaryC.text.trim());
+      }
+    }, child: const Text('✅ تطبيق')),
+    const SizedBox(height: 12),
+    OutlinedButton(onPressed: () async {
+      setState(() => loading = true);
+      await _load();
+    }, child: const Text('🔄 تحديث')),
   ]);
 }
 
