@@ -62,6 +62,8 @@ class RouterClient {
   String get cookie => cookieJar.entries.map((e) => '${e.key}=${e.value}').join('; ');
   final Map<String, String> diag = {};
   final Map<String, String> successEps = {};
+  final Set<String> failedEps = {}; // skip known-bad paths on repeat loads
+  final Map<String, Hit> hitCache = {};
   final Set<String> objNames = {};
   final Set<String> discoveredApis = {};
   final List<String> fetchedFiles = [];
@@ -86,18 +88,18 @@ class RouterClient {
       ..allowLegacyUnsafeRenegotiation = true;
     ctx.setAlpnProtocols(['http/1.1'], false);
     final c = HttpClient(context: ctx);
-    c.connectionTimeout = const Duration(seconds: 30);
+    c.connectionTimeout = const Duration(seconds: 10);
     c.autoUncompress = false;
     // Accept the router's self-signed certificate only for the router address.
     c.badCertificateCallback = (cert, host, port) => host == addr;
     return c;
   }
 
-  Future<String> http(String method, String path, {String? body, String? ctype}) async {
+  Future<String> http(String method, String path, {String? body, String? ctype, int timeoutSec = 10}) async {
     final client = _client();
     try {
       final req = await client.openUrl(method, Uri.parse(base + path))
-          .timeout(const Duration(seconds: 30));
+          .timeout(Duration(seconds: timeoutSec));
       req.persistentConnection = false;
       req.headers.set('Connection', 'close');
       req.headers.set('User-Agent', 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36');
@@ -114,7 +116,7 @@ class RouterClient {
         req.contentLength = bodyBytes.length;
         req.add(bodyBytes);
       }
-      final resp = await req.close().timeout(const Duration(seconds: 30));
+      final resp = await req.close().timeout(Duration(seconds: timeoutSec));
       // Merge every Set-Cookie by name; never let one reply wipe the session.
       for (final sc in resp.headers['set-cookie'] ?? const <String>[]) {
         final pair = sc.split(';').first.trim();
@@ -126,7 +128,7 @@ class RouterClient {
         }
       }
       final bytes = await resp.fold<List<int>>([], (a, b) => a..addAll(b))
-          .timeout(const Duration(seconds: 30));
+          .timeout(Duration(seconds: timeoutSec));
       var data = bytes;
       if (data.length > 2 && data[0] == 0x1F && data[1] == 0x8B) {
         try { data = gzip.decode(data); } catch (_) {}
@@ -231,14 +233,17 @@ class RouterClient {
     if (cat == 'ok') {
       loggedIn = true;
       sessionUser = user; sessionPass = pass;
-      await probeKnownGood();
-      unawaited(discoverApis());
+      unawaited(probeKnownGood()); // home opens now; data fills in behind
       return 'ok';
     }
     return cat;
   }
 
   Future<void> probeKnownGood() async {
+    await Future.wait([_probeDev(), _probeLan()]);
+  }
+
+  Future<void> _probeDev() async {
     try {
       cachedDev = unwrap(await http('GET', '/api/system/deviceinfo'));
       knownDev = '✅ نجح (${cachedDev?['DeviceName'] ?? '?'})';
@@ -248,8 +253,10 @@ class RouterClient {
       knownDev = '❌ ${shortErr(ex)}';
       diag['/api/system/deviceinfo'] = knownDev;
     }
+  }
+
+  Future<void> _probeLan() async {
     try {
-      await Future.delayed(const Duration(milliseconds: 150));
       cachedLan = unwrap(await http('GET', '/api/ntwk/lan_host'));
       knownLan = '✅ نجح';
       diag['/api/ntwk/lan_host'] = knownLan;
@@ -277,7 +284,7 @@ class RouterClient {
           body: body, ctype: 'application/json;charset=UTF-8;enp');
       final ok = '${unwrap(resp)['errorCategory'] ?? ''}' == 'ok';
       diag['إعادة الدخول'] = ok ? '✅ نجحت' : '❌ فشلت';
-      if (ok) await probeKnownGood();
+      if (ok) unawaited(probeKnownGood());
       return ok;
     } catch (ex) {
       diag['إعادة الدخول'] = '❌ ${shortErr(ex)}';
@@ -309,15 +316,14 @@ class RouterClient {
         '/html/device_info_view.js', '/html/device_mngt_view.js', '/html/diagnose_overview_view.js',
         '/html/wan_setup_view.js', '/html/network_service_view.js', '/html/nat_view.js'};
       final seen = <String>{};
-      while (queue.isNotEmpty && fetchedFiles.length < 30) {
+      while (queue.isNotEmpty && fetchedFiles.length < 16) {
         final path = queue.first; queue.remove(path);
         if (!seen.add(path)) continue;
         final low = path.toLowerCase();
         if (low.contains('jquery') || low.contains('html5') || low.endsWith('json.js') ||
             low.endsWith('.css') || low.endsWith('.png') || low.endsWith('.jpg')) continue;
         try {
-          await Future.delayed(const Duration(milliseconds: 100));
-          final code = await http('GET', path);
+          final code = await http('GET', path, timeoutSec: 4);
           fetchedFiles.add('$path (${code.length})');
           extractApis(code);
           for (final m in RegExp(r'''(?:src|href)="([^"]+)"|['"](/?(?:html|js|lang|lib)/[a-zA-Z0-9_/.-]+)['"]''').allMatches(code)) {
@@ -357,12 +363,11 @@ class RouterClient {
     final ordered = discoveredApis.toList()
       ..sort((a, b) => probePriority(a).compareTo(probePriority(b)));
     for (final ep in ordered) {
-      if (tried >= 80) break;
+      if (tried >= 40) break;
       if (ep.contains('logout') || ep.contains('user_login') || ep.contains('usbdevice')) continue;
       tried++;
       try {
-        await Future.delayed(const Duration(milliseconds: 120));
-        final resp = await http('GET', ep);
+        final resp = await http('GET', ep, timeoutSec: 3);
         final data = parseAny(resp);
         if (data != null && !isError(data)) {
           var snip = resp.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -383,35 +388,60 @@ class RouterClient {
     return m.length > 220 ? m.substring(0, 220) : m;
   }
 
-  /// Successful endpoints first, then discovered matches, then candidates.
+  /// Known-good first (cached), then candidates in small parallel batches.
+  /// Failed paths are remembered so repeat loads are fast. Discovery runs
+  /// lazily, only when the known candidates all fail.
   Future<Hit?> tryEndpoints(List<String> candidates, List<String> keywords) async {
-    final eps = <String>[];
-    void addFrom(Iterable<String> src) {
-      for (final d in src) {
-        final low = d.toLowerCase();
-        if (keywords.any(low.contains) && !eps.contains(d)) eps.add(d);
-      }
+    final key = candidates.first;
+    final cached = hitCache[key];
+    if (cached != null) {
+      try {
+        final resp = await http('GET', cached.ep, timeoutSec: 6);
+        final data = parseAny(resp);
+        if (data != null && !isError(data)) return Hit(cached.ep, data);
+      } catch (_) { hitCache.remove(key); }
     }
-    addFrom(successEps.keys);
-    addFrom(discoveredApis);
-    for (final c in candidates) { if (!eps.contains(c)) eps.add(c); }
     for (var attempt = 0; attempt < 2; attempt++) {
-      for (final ep in eps) {
-        try {
-          await Future.delayed(const Duration(milliseconds: 80));
-          final resp = await http('GET', ep);
-          final data = parseAny(resp);
-          if (data != null && !isError(data)) {
-            diag[ep] = '✅ رد بنجاح';
-            if (!successEps.containsKey(ep)) successEps[ep] = '✅ رد بنجاح';
-            return Hit(ep, data);
-          }
-          diag[ep] = '❌ رد غير صالح';
-        } catch (ex) {
-          diag[ep] = '❌ ${shortErr(ex)}';
+      final eps = <String>[];
+      void addFrom(Iterable<String> src) {
+        for (final d in src) {
+          final low = d.toLowerCase();
+          if (keywords.any(low.contains) && !eps.contains(d) && !failedEps.contains(d)) eps.add(d);
         }
       }
-      if (attempt == 0 && !await relogin()) break;
+      addFrom(successEps.keys);
+      addFrom(discoveredApis);
+      for (final c in candidates) { if (!eps.contains(c) && !failedEps.contains(c)) eps.add(c); }
+      // Batches of 3 in parallel; first valid reply in batch order wins.
+      for (var i = 0; i < eps.length; i += 3) {
+        final batch = eps.skip(i).take(3).toList();
+        final results = await Future.wait(batch.map((ep) async {
+          try {
+            final resp = await http('GET', ep, timeoutSec: 5);
+            final data = parseAny(resp);
+            if (data != null && !isError(data)) return Hit(ep, data);
+            diag[ep] = '❌ رد غير صالح';
+          } catch (ex) {
+            diag[ep] = '❌ ${shortErr(ex)}';
+          }
+          failedEps.add(ep);
+          return null;
+        }));
+        for (final hit in results) {
+          if (hit != null) {
+            diag[hit.ep] = '✅ رد بنجاح';
+            successEps[hit.ep] = '✅ رد بنجاح';
+            failedEps.remove(hit.ep);
+            hitCache[key] = hit;
+            return hit;
+          }
+        }
+      }
+      if (attempt == 0) {
+        if (!discoveryDone) { await discoverApis(); continue; }
+        if (!await relogin()) break;
+        failedEps.clear();
+      }
     }
     return null;
   }
@@ -725,7 +755,7 @@ mixin SectionState<T extends SectionPage> on State<T> {
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [CircularProgressIndicator(), SizedBox(height: 16), Text('جاري التحميل من الراوتر...', style: TextStyle(fontSize: 16))]))
           : ListView(padding: const EdgeInsets.all(16), children: [
               if (info.isNotEmpty)
                 Card(child: Padding(padding: const EdgeInsets.all(16),
