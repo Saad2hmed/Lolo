@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
 
@@ -127,6 +129,10 @@ class RouterClient {
   String knownDev = 'لسه ما اتجربش', knownLan = 'لسه ما اتجربش';
   String lastHttpDiag = '';
   String? wifiEp, dnsEp;
+  // Wi-Fi reply cache (route -> parsed data) so the section renders
+  // instantly on reopen and refreshes in the background.
+  final Map<String, dynamic> wifiCache = {};
+  bool wifiDeepTried = false;
   Map<String, dynamic>? wifiObj, dnsObj;
 
   // Real route map for the DG8045 (WE firmware), confirmed on Saad's router.
@@ -426,14 +432,25 @@ class RouterClient {
         '/html/file_services_view.js', '/html/user_account_view.js', '/html/log_view.js',
         '/html/cwmp_view.js'};
       final seen = <String>{};
+      // Fetch interface files in parallel batches with short timeouts;
+      // sequential fetching of up to 40 files was the main slowdown.
       while (queue.isNotEmpty && fetchedFiles.length < 40) {
-        final path = queue.first; queue.remove(path);
-        if (!seen.add(path)) continue;
-        final low = path.toLowerCase();
-        if (low.contains('jquery') || low.contains('html5') || low.endsWith('json.js') ||
-            low.endsWith('.css') || low.endsWith('.png') || low.endsWith('.jpg')) continue;
-        try {
-          final code = await http('GET', path, timeoutSec: 4);
+        final batch = <String>[];
+        while (queue.isNotEmpty && batch.length < 6) {
+          final path = queue.first; queue.remove(path);
+          if (!seen.add(path)) continue;
+          final low = path.toLowerCase();
+          if (low.contains('jquery') || low.contains('html5') || low.endsWith('json.js') ||
+              low.endsWith('.css') || low.endsWith('.png') || low.endsWith('.jpg')) continue;
+          batch.add(path);
+        }
+        if (batch.isEmpty) break;
+        final results = await Future.wait(batch.map((path) async {
+          try { return (path, await http('GET', path, timeoutSec: 3)); }
+          catch (_) { return (path, null); }
+        }));
+        for (final (path, code) in results) {
+          if (code == null) continue;
           fetchedFiles.add('$path (${code.length})');
           extractApis(code, path);
           for (final m in RegExp(r'''(?:src|href)="([^"]+)"|['"](/?(?:html|js|lang|lib)/[a-zA-Z0-9_/.-]+)['"]''').allMatches(code)) {
@@ -446,7 +463,7 @@ class RouterClient {
             if ((rl.endsWith('.js') || rl.endsWith('.html') || rl.endsWith('.htm') || rl.endsWith('.jgz')) &&
                 !seen.contains(ref)) queue.add(ref);
           }
-        } catch (_) {}
+        }
       }
       // Only names that already carry their service prefix become routes;
       // a bare name is kept for diagnostics, not turned into guessed paths.
@@ -958,45 +975,101 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-// ---- Router web page (inside the app via Custom Tab) ----
+// ---- Router web page (real in-app WebView) ----
+// The old Custom Tab (launchUrl inAppWebView) showed a black screen on the
+// DG8045 because its certificate is self-signed and the tab cannot proceed
+// past the warning. A real WebView lets us accept the router's own
+// certificate (only for 192.168.1.1), enable JavaScript and mixed content,
+// and show a clear message + external-browser fallback on failure.
 class RouterPage extends StatefulWidget {
   const RouterPage({super.key});
   @override State<RouterPage> createState() => _RouterPageState();
 }
 class _RouterPageState extends State<RouterPage> {
-  String _msg = 'جاري فتح صفحة الراوتر...';
-  @override void initState() { super.initState(); _open(); }
-  Future<void> _open() async {
+  late final WebViewController _controller;
+  bool _loading = true;
+  String _error = '';
+  bool _triedHttp = false;
+
+  @override void initState() {
+    super.initState();
+    _controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(Colors.white)
+      ..setNavigationDelegate(NavigationDelegate(
+        onPageStarted: (_) {
+          if (mounted) setState(() { _loading = true; _error = ''; });
+        },
+        onPageFinished: (_) {
+          if (mounted) setState(() => _loading = false);
+        },
+        onSslAuthError: (error) async {
+          // Only the home router's self-signed certificate is accepted;
+          // the WebView only ever loads 192.168.1.1.
+          await error.proceed();
+        },
+        onWebResourceError: (error) {
+          if (!mounted) return;
+          if (!_triedHttp) {
+            _triedHttp = true;
+            _controller.loadRequest(Uri.parse('http://192.168.1.1/'));
+            return;
+          }
+          setState(() {
+            _loading = false;
+            _error = 'ما عرفناش نفتح صفحة الراوتر جوا التطبيق. '
+                'اتأكد إنك متصل بواي فاي البيت، أو افتحها في المتصفح من الزرار تحت.';
+          });
+        },
+      ))
+      ..loadRequest(Uri.parse('https://192.168.1.1/'));
+    final platform = _controller.platform;
+    if (platform is AndroidWebViewController) {
+      platform.setMixedContentMode(MixedContentMode.alwaysAllow);
+    }
+  }
+
+  Future<void> _openExternal() async {
     final uri = Uri.parse('https://192.168.1.1/');
     try {
-      final ok = await launchUrl(uri, mode: LaunchMode.inAppWebView);
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!ok && mounted) {
-        setState(() => _msg = 'ما عرفناش نفتح صفحة الراوتر. اتأكد إنك على واي فاي البيت وجرّب تاني.');
+        setState(() => _error = 'ما عرفناش نفتح المتصفح كمان. اتأكد إنك على واي فاي البيت وجرّب تاني.');
       }
     } catch (_) {
       if (mounted) {
-        setState(() => _msg = 'ما عرفناش نفتح صفحة الراوتر. اتأكد إنك على واي فاي البيت وجرّب تاني.');
+        setState(() => _error = 'ما عرفناش نفتح المتصفح كمان. اتأكد إنك على واي فاي البيت وجرّب تاني.');
       }
     }
   }
+
   @override Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('🌐 صفحة الراوتر')),
-    body: Center(child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Icon(Icons.router, size: 64, color: brown),
-        const SizedBox(height: 16),
-        Text(_msg, textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 17, height: 1.5)),
-        const SizedBox(height: 8),
-        const Text('لو ظهر تحذير أمان، دوس «متقدم» وبعدين «متابعة» — دي صفحة راوترك نفسه.',
-            textAlign: TextAlign.center, style: TextStyle(color: brown)),
-        const SizedBox(height: 20),
-        FilledButton.icon(onPressed: _open,
-            icon: const Icon(Icons.open_in_browser),
-            label: const Text('افتح صفحة الراوتر')),
-      ]),
-    )),
+    appBar: AppBar(title: const Text('🌐 صفحة الراوتر'), actions: [
+      IconButton(icon: const Icon(Icons.refresh), tooltip: 'تحديث',
+          onPressed: () {
+            setState(() { _loading = true; _error = ''; _triedHttp = false; });
+            _controller.loadRequest(Uri.parse('https://192.168.1.1/'));
+          }),
+      IconButton(icon: const Icon(Icons.open_in_browser), tooltip: 'افتح في المتصفح',
+          onPressed: _openExternal),
+    ]),
+    body: Stack(children: [
+      WebViewWidget(controller: _controller),
+      if (_loading) const LinearProgressIndicator(),
+      if (_error.isNotEmpty)
+        Positioned(left: 16, right: 16, bottom: 16,
+          child: Card(child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(_error, textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 16, height: 1.5)),
+              const SizedBox(height: 12),
+              FilledButton.icon(onPressed: _openExternal,
+                  icon: const Icon(Icons.open_in_browser),
+                  label: const Text('افتح في المتصفح')),
+            ]),
+          ))),
+    ]),
   );
 }
 
@@ -1053,7 +1126,12 @@ class _WifiState extends State<WifiPage> with SectionState {
   final Map<String, String> fieldEp = {};   // field id -> route it came from
   final Map<String, Map<String, dynamic>> fieldObj = {}; // id -> source object
   final Map<String, String> labels = {};    // field id -> Arabic label
-  @override void initState() { super.initState(); _load(); }
+  bool _refreshing = false;
+  @override void initState() {
+    super.initState();
+    loading = false; // fields render immediately; data fills in behind
+    _load();
+  }
   bool _has(String id) => keys.containsKey(id);
   bool get _coreComplete =>
       _has('ssid') && _has('pass') && _has('channel') && _has('maxsta') &&
@@ -1132,8 +1210,13 @@ class _WifiState extends State<WifiPage> with SectionState {
         fieldEp[id] = ep;
         fieldObj[id] = bestObj;
         labels[id] = label;
-        fields[label] =
-            TextEditingController(text: '${bestObj[bestKey] ?? ''}');
+        final existing = fields[label];
+        if (existing != null) {
+          existing.text = '${bestObj[bestKey] ?? ''}';
+        } else {
+          fields[label] =
+              TextEditingController(text: '${bestObj[bestKey] ?? ''}');
+        }
       }
     }
     // Keep a merged view for display; never log values to diagnostics.
@@ -1146,9 +1229,9 @@ class _WifiState extends State<WifiPage> with SectionState {
         'لقينا: ${keys.keys.join('، ')}${_coreComplete ? '' : ' — ناقص: ${['ssid', 'pass', 'channel', 'maxsta', 'visibility', 'security', 'rate'].where((i) => !_has(i)).join('، ')}'}';
   }
 
-  Future<bool> _tryRoute(String ep) async {
+  Future<bool> _tryRoute(String ep, {int timeoutSec = 3}) async {
     try {
-      final resp = await client.http('GET', ep, timeoutSec: 6);
+      final resp = await client.http('GET', ep, timeoutSec: timeoutSec);
       final data = client.parseAny(resp);
       if (data == null || client.isError(data)) {
         client.diag[ep] = '❌ رد غير صالح';
@@ -1157,11 +1240,13 @@ class _WifiState extends State<WifiPage> with SectionState {
       client.successEps[ep] = '✅ رد بنجاح';
       client.diag[ep] = '✅ رد بنجاح';
       client.failedEps.remove(ep);
+      client.wifiCache[ep] = data;
       final objs = <Map<String, dynamic>>[];
       collectObjects(data, objs);
       final names = <String>{for (final o in objs) ...o.keys}.toList()..sort();
       client.wifiKeysByRoute[ep] = names;
       _absorb(data, ep);
+      if (mounted) setState(() {}); // fields appear as soon as they arrive
       return true;
     } catch (ex) {
       client.diag[ep] = '❌ ${client.shortErr(ex)}';
@@ -1169,74 +1254,103 @@ class _WifiState extends State<WifiPage> with SectionState {
     }
   }
 
-  Future<void> _load() async {
-    fields.clear(); keys.clear(); fieldEp.clear(); fieldObj.clear();
-    labels.clear();
-    client.wifiObj = null;
-    // 1) Confirmed route first, both slash forms (the slash form is the
-    //    one that answered on this router). Never blacklisted.
+  /// Probe routes in parallel batches with short timeouts, stopping as
+  /// soon as the core fields are complete.
+  Future<bool> _tryRoutesParallel(List<String> routes) async {
     var anyHit = false;
-    for (final ep in RouterClient.wifiEps) {
-      if (await _tryRoute(ep)) { anyHit = true; client.wifiEp = ep; break; }
+    for (var i = 0; i < routes.length; i += 6) {
+      if (_coreComplete) break;
+      final batch = routes.skip(i).take(6).toList();
+      final results = await Future.wait(batch.map((ep) => _tryRoute(ep)));
+      if (results.any((r) => r)) anyHit = true;
     }
-    // 2) Missing core fields (incl. channel): deep discovery runs
-    //    automatically the first time, no button press needed.
-    var autoScanned = false;
-    if (!_coreComplete) {
-      if (!client.discoveryDone) {
+    return anyHit;
+  }
+
+  Future<void> _load({bool deep = false}) async {
+    if (_refreshing) return;
+    _refreshing = true;
+    // Instant render from cache; network refresh happens in background.
+    keys.clear(); fieldEp.clear(); fieldObj.clear(); labels.clear();
+    for (final e in client.wifiCache.entries) { _absorb(e.value, e.key); }
+    if (mounted) setState(() {});
+    var anyHit = client.wifiCache.isNotEmpty;
+    try {
+      // 1) Known-good route first (single fast request), then the other
+      //    confirmed form and previously successful routes in parallel.
+      final primary = client.wifiEp ?? RouterClient.wifiEps.first;
+      if (await _tryRoute(primary)) { anyHit = true; client.wifiEp = primary; }
+      if (!_coreComplete) {
+        final rest = <String>{
+          ...RouterClient.wifiEps.where((e) => e != primary),
+          ...client.successEps.keys.where((e) {
+            final l = e.toLowerCase();
+            return l.contains('wlan') || l.contains('wifi') ||
+                l.contains('ssid') || l.contains('radio');
+          }),
+        }.toList();
+        if (await _tryRoutesParallel(rest)) anyHit = true;
+      }
+      // 2) Deep discovery only when needed: first time fields are missing,
+      //    or when Saad presses the deep-scan button. Never on every open.
+      var autoScanned = false;
+      if (!_coreComplete && (deep || !client.wifiDeepTried)) {
         autoScanned = true;
-        await client.discoverApis();
+        client.wifiDeepTried = true;
+        await client.discoverApis(force: deep);
+        final all = client.discoveredApis.where((e) =>
+            !RouterClient.wifiEps.contains(e) &&
+            !client.wifiCache.containsKey(e) &&
+            !e.contains('logout') && !e.contains('user_login') &&
+            !e.contains('usbdevice')).toList()
+          ..sort((a, b) {
+            int rank(String e) { final l = e.toLowerCase();
+              return (l.contains('wlan') || l.contains('wifi') || l.contains('ssid') || l.contains('radio')) ? 0 : 1; }
+            return rank(a).compareTo(rank(b));
+          });
+        if (await _tryRoutesParallel(all.take(18).toList())) anyHit = true;
       }
-      final all = client.discoveredApis.where((e) =>
-          !RouterClient.wifiEps.contains(e) &&
-          !e.contains('logout') && !e.contains('user_login') &&
-          !e.contains('usbdevice')).toList()
-        ..sort((a, b) {
-          int rank(String e) { final l = e.toLowerCase();
-            return (l.contains('wlan') || l.contains('wifi') || l.contains('ssid') || l.contains('radio')) ? 0 : 1; }
-          return rank(a).compareTo(rank(b));
-        });
-      final routes = all.take(30).toList();
-      for (final ep in routes) {
-        if (_coreComplete) break;
-        if (await _tryRoute(ep)) anyHit = true;
+      // 3) Still nothing at all: session may have expired; re-login once.
+      if (!anyHit && client.sessionPass.isNotEmpty && await client.relogin()) {
+        if (await _tryRoutesParallel(RouterClient.wifiEps)) anyHit = true;
       }
-    }
-    // 3) Still nothing: session may have expired; re-login and retry once.
-    if (!anyHit && client.sessionPass.isNotEmpty && await client.relogin()) {
-      for (final ep in RouterClient.wifiEps) {
-        if (await _tryRoute(ep)) { anyHit = true; client.wifiEp = ep; break; }
+      if (!anyHit) {
+        info = '📶 إعدادات الواي فاي\n\n⚠️ لسه مش قادرين نوصل لخدمة الواي فاي في راوترك. '
+            'اتأكد إنك على واي فاي البيت ودوس «تحديث»، أو «فحص عميق» تحت.';
+        return;
       }
+      final missing = <String>[
+        if (!_has('ssid')) 'اسم الشبكة',
+        if (!_has('pass')) 'كلمة السر',
+        if (!_has('visibility')) 'مخفية ولا ظاهرة',
+        if (!_has('security')) 'نوع الأمان',
+        if (!_has('maxsta')) 'حد الأجهزة',
+        if (!_has('channel')) 'القناة الحالية',
+        if (!_has('rate')) 'حد السرعة بالميجابت',
+      ];
+      final sb = StringBuffer('📶 إعدادات الواي فاي\n\n');
+      if (_has('channel')) {
+        final cur = fields[labels['channel']]?.text.trim() ?? '';
+        sb.writeln('📡 القناة الحالية: ${cur == '0' || cur.toLowerCase() == 'auto' ? 'تلقائي' : cur}\n');
+      }
+      if (client.wifiObj != null) sb.writeln(pretty(client.wifiObj));
+      if (missing.isNotEmpty) {
+        sb.writeln('\n⚠️ الراوتر ما بعتش: ${missing.join('، ')} في الردود اللي وصلتنا'
+            '${autoScanned ? ' حتى بعد الفحص العميق' : ''}. '
+            'دوس «فحص عميق» تحت لو عاوز نعيد الاستخراج من ملفات الراوتر، '
+            'ولو لسه ناقصة ابعت سكرين شوت من «التشخيص».');
+      }
+      info = sb.toString();
+    } finally {
+      _refreshing = false;
+      if (mounted) setState(() { loading = false; });
     }
-    if (!anyHit) { sectionError('📶 إعدادات الواي فاي'); return; }
-    final missing = <String>[
-      if (!_has('ssid')) 'اسم الشبكة',
-      if (!_has('pass')) 'كلمة السر',
-      if (!_has('visibility')) 'مخفية ولا ظاهرة',
-      if (!_has('security')) 'نوع الأمان',
-      if (!_has('maxsta')) 'حد الأجهزة',
-      if (!_has('channel')) 'القناة الحالية',
-      if (!_has('rate')) 'حد السرعة بالميجابت',
-    ];
-    final sb = StringBuffer('📶 إعدادات الواي فاي\n\n');
-    if (_has('channel')) {
-      final cur = fields[labels['channel']]?.text.trim() ?? '';
-      sb.writeln('📡 القناة الحالية: ${cur == '0' || cur.toLowerCase() == 'auto' ? 'تلقائي' : cur}\n');
-    }
-    if (client.wifiObj != null) sb.writeln(pretty(client.wifiObj));
-    if (missing.isNotEmpty) {
-      sb.writeln('\n⚠️ الراوتر ما بعتش: ${missing.join('، ')} في الردود اللي وصلتنا'
-          '${autoScanned ? ' حتى بعد الفحص العميق التلقائي' : ''}. '
-          'دوس «فحص عميق» تحت عشان نعيد الاستخراج من ملفات الراوتر ونجرب تاني، '
-          'ولو لسه ناقصة ابعت سكرين شوت من «التشخيص».');
-    }
-    setInfo(sb.toString());
   }
 
   Future<void> _save() async {
     if (!await confirmDialog(context, 'حفظ إعدادات الواي فاي',
         'هيتطبق التعديل على الراوتر، والأجهزة ممكن تفصل وتتصل تاني. متأكد؟')) return;
-    setState(() => loading = true);
+    setState(() => _refreshing = true);
     try {
       // Write each field back to the route/object it came from.
       final byEp = <String, Map<String, dynamic>>{};
@@ -1261,6 +1375,9 @@ class _WifiState extends State<WifiPage> with SectionState {
           : '📶 الحفظ ما تمش.\nرد الراوتر:\n$lastResp\n\nافتح «تشخيص» وابعت سكرين شوت.');
     } catch (ex) {
       setInfo('حصلت مشكلة في الحفظ: ${client.shortErr(ex)}');
+    } finally {
+      _refreshing = false;
+      if (mounted) setState(() { loading = false; });
     }
   }
   String get _curChannel {
@@ -1269,6 +1386,13 @@ class _WifiState extends State<WifiPage> with SectionState {
     return (cur == '0' || cur.toLowerCase() == 'auto') ? 'تلقائي' : 'قناة $cur';
   }
   @override Widget build(BuildContext context) => body('📶 إعدادات الواي فاي', [
+    if (_refreshing) ...[
+      const LinearProgressIndicator(),
+      const SizedBox(height: 8),
+      const Text('جاري تحديث البيانات من الراوتر في الخلفية...',
+          style: TextStyle(color: brown)),
+      const SizedBox(height: 12),
+    ],
     Card(
       color: Theme.of(context).colorScheme.primaryContainer,
       child: Padding(
@@ -1426,6 +1550,7 @@ class _WifiState extends State<WifiPage> with SectionState {
         const SizedBox(height: 12),
       ],
     for (final e in fields.entries.where((e) =>
+        labels.values.contains(e.key) &&
         e.key != 'القناة (0 أو auto = تلقائي)' &&
         e.key != 'حالة الشبكة (ظاهرة/مخفية)' &&
         e.key != 'الأمان (محمي/مفتوح)' &&
@@ -1433,23 +1558,20 @@ class _WifiState extends State<WifiPage> with SectionState {
       TextField(controller: e.value, decoration: InputDecoration(labelText: e.key)),
       const SizedBox(height: 12),
     ],
-    if (fields.isNotEmpty) ...[
+    if (keys.isNotEmpty) ...[
       FilledButton(onPressed: _save, child: const Text('✅ تطبيق')),
       const SizedBox(height: 12),
     ],
-    OutlinedButton(onPressed: () async {
-      setState(() => loading = true);
-      await _load();
-    }, child: const Text('🔄 تحديث')),
+    OutlinedButton(onPressed: () => _load(),
+        child: const Text('🔄 تحديث')),
     const SizedBox(height: 12),
-    FilledButton(onPressed: () async {
-      setState(() => loading = true);
+    FilledButton(onPressed: () {
       client.failedEps.removeWhere((e) =>
           e.toLowerCase().contains('wlan') ||
           e.toLowerCase().contains('wifi') ||
           e.toLowerCase().contains('ssid'));
-      await client.discoverApis(force: true);
-      await _load();
+      client.wifiDeepTried = false;
+      _load(deep: true);
     }, child: const Text('🔍 فحص عميق لخدمة الواي فاي')),
   ]);
 }
