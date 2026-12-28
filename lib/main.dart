@@ -112,6 +112,7 @@ class RouterClient {
   final Map<String, Hit> hitCache = {};
   final Set<String> objNames = {};
   final Set<String> discoveredApis = {};
+  final Map<String, String> discoveredSource = {};
   final List<String> fetchedFiles = [];
   Map<String, dynamic>? cachedDev, cachedLan;
   String knownDev = 'لسه ما اتجربش', knownLan = 'لسه ما اتجربش';
@@ -119,12 +120,26 @@ class RouterClient {
   String? wifiEp, dnsEp;
   Map<String, dynamic>? wifiObj, dnsObj;
 
-  static const wifiEps = ['/api/ntwk/wlan_basic','/api/ntwk/wlanbasic','/api/ntwk/wlan_ad','/api/ntwk/wlan_ssid','/api/ntwk/wlan_security','/api/ntwk/wlan','/api/ntwk/wifi_basic','/api/ntwk/wlan_config','/api/ntwk/wlaneffect','/api/ntwk/wlan_advance','/api/ntwk/wlanadvance'];
-  static const deviceEps = ['/api/system/HostInfo','/api/ntwk/wlan_host','/api/ntwk/host_list','/api/ntwk/lan_device','/api/ntwk/dhcp_host','/api/ntwk/wlan_station','/api/system/hostinfo','/api/ntwk/user_device','/api/ntwk/lan_host_list','/api/ntwk/attached_device','/api/ntwk/wlan_client','/api/system/lan_device','/api/ntwk/macfilter_host','/api/app/qosclass_host','/api/system/device_count'];
-  static const dslEps = ['/api/ntwk/dsl_status','/api/ntwk/dsl','/api/ntwk/dsl_info','/api/ntwk/wan_status','/api/ntwk/wan_info','/api/ntwk/line_status','/api/system/dsl_status','/api/ntwk/xdsl_status'];
-  static const trafficEps = ['/api/ntwk/wan_statistics','/api/ntwk/traffic','/api/system/traffic','/api/ntwk/wan_info','/api/ntwk/wan_status','/api/ntwk/flow_statistics','/api/system/flow','/api/ntwk/statistics','/api/app/qosclass_host','/api/ntwk/wan','/api/ntwk/wan_statistics_info'];
-  static const dnsEps = ['/api/ntwk/dns','/api/ntwk/dhcp_server','/api/ntwk/dhcp','/api/ntwk/lan_dns','/api/ntwk/dns_server','/api/system/dns'];
-  static const rebootEps = ['/api/system/reboot','/api/system/restart','/api/ntwk/reboot','/api/system/device_reboot','/api/system/reset'];
+  // Real route map for the DG8045 (WE firmware), confirmed on Saad's router.
+  // Sections bind to these only; anything else must come from the router's
+  // own interface files (deep discovery in Diagnostics), never from guessing
+  // candidate paths, which only produced 404 noise and slow loads.
+  static const confirmedEps = <String, String>{
+    'بيانات الراوتر': '/api/system/deviceinfo',
+    'الشبكة المحلية': '/api/ntwk/lan_host',
+    'الأجهزة المتصلة': '/api/system/HostInfo',
+    'الواي فاي': '/api/ntwk/wlaneffect',
+    'نبض الاتصال': '/api/system/heartbeat',
+    'سجل الدخول': '/api/system/loginfo',
+  };
+  static const wifiEps = ['/api/ntwk/wlaneffect'];
+  static const deviceEps = ['/api/system/HostInfo'];
+  // No confirmed route yet: these sections use only paths extracted from the
+  // router interface files, so they stay empty until deep discovery finds one.
+  static const dslEps = <String>[];
+  static const trafficEps = <String>[];
+  static const dnsEps = <String>[];
+  static const rebootEps = <String>[];
 
   HttpClient _client() {
     // The DG8045 hangs on a TLS 1.3 ClientHello and needs legacy
@@ -338,31 +353,56 @@ class RouterClient {
     } finally { _relogging = false; }
   }
 
-  void extractApis(String text) {
-    for (final m in RegExp(r'/api/[a-zA-Z0-9_/.-]+').allMatches(text)) {
-      var p = m.group(0)!;
-      while (p.endsWith('.') || p.endsWith('-')) { p = p.substring(0, p.length - 1); }
-      if (p.length > 5) discoveredApis.add(p);
+  void extractApis(String text, [String source = '']) {
+    void add(String path) {
+      var p = path.trim();
+      while (p.endsWith('.') || p.endsWith('-') || p.endsWith('/')) {
+        p = p.substring(0, p.length - 1);
+      }
+      if (!p.startsWith('/')) p = '/$p';
+      if (p.length > 5 && !p.contains('..')) {
+        discoveredApis.add(p);
+        if (source.isNotEmpty) discoveredSource.putIfAbsent(p, () => source);
+      }
     }
-    for (final m in RegExp(r'''objName\s*[:=]\s*['"]([a-zA-Z0-9_/.-]+)['"]''').allMatches(text)) {
-      objNames.add(m.group(1)!);
+    // Full API paths written in the interface code.
+    for (final m in RegExp(r'/?api/[a-zA-Z0-9_/.-]+').allMatches(text)) {
+      add(m.group(0)!);
     }
-    for (final m in RegExp(r'''['"]((?:ntwk|system|language|voice|app)/[a-zA-Z0-9_.-]+)['"]''').allMatches(text)) {
-      discoveredApis.add('/api/${m.group(1)}');
+    // Service names the Ember views pass around, e.g. objName: "ntwk/wlan..."
+    for (final m in RegExp(
+        r"""(?:objName|objectName|serviceName|dataName|modelName|apiName|url|path)\s*[:=]\s*['"]([a-zA-Z0-9_/.-]+)['"]""")
+        .allMatches(text)) {
+      final name = m.group(1)!;
+      objNames.add(name);
+      if (name.contains('/')) {
+        add(name.startsWith('api/') ? name : '/api/$name');
+      }
+    }
+    // Bare "prefix/name" service strings.
+    for (final m in RegExp(
+        r"""['"]((?:ntwk|system|language|voice|app|device|wan|lan|wlan|dsl|dns|dhcp)/[a-zA-Z0-9_.-]+)['"]""")
+        .allMatches(text)) {
+      add('/api/${m.group(1)}');
     }
   }
 
-  Future<void> discoverApis() async {
-    if (discoveryDone) return;
+  Future<void> discoverApis({bool force = false}) async {
+    if (discoveryDone && !force) return;
     discoveryDone = true;
     try {
       final queue = <String>{'/html/advance.html', '/', '/js/menu.js', '/js/customer.js', '/js/exember.js',
-        '/html/wlan_setup_view.js', '/html/wlan_access_view.js', '/html/landevices_view.js',
-        '/html/lan_setup_view.js', '/html/parent_control_view.js', '/html/network_security_view.js',
-        '/html/device_info_view.js', '/html/device_mngt_view.js', '/html/diagnose_overview_view.js',
-        '/html/wan_setup_view.js', '/html/network_service_view.js', '/html/nat_view.js'};
+        '/html/wizard/wizard.html',
+        '/html/wlan_setup_view.js', '/html/wlan_access_view.js', '/html/wlan_wds_view.js',
+        '/html/landevices_view.js', '/html/lan_setup_view.js', '/html/parent_control_view.js',
+        '/html/network_security_view.js', '/html/network_service_view.js', '/html/device_info_view.js',
+        '/html/device_mngt_view.js', '/html/diagnose_overview_view.js', '/html/diagnose_view.js',
+        '/html/wan_setup_view.js', '/html/wanuplinkmode_view.js', '/html/bridge_view.js',
+        '/html/nat_view.js', '/html/route_view.js', '/html/vpn_view.js', '/html/grefon_view.js',
+        '/html/file_services_view.js', '/html/user_account_view.js', '/html/log_view.js',
+        '/html/cwmp_view.js'};
       final seen = <String>{};
-      while (queue.isNotEmpty && fetchedFiles.length < 16) {
+      while (queue.isNotEmpty && fetchedFiles.length < 30) {
         final path = queue.first; queue.remove(path);
         if (!seen.add(path)) continue;
         final low = path.toLowerCase();
@@ -371,7 +411,7 @@ class RouterClient {
         try {
           final code = await http('GET', path, timeoutSec: 4);
           fetchedFiles.add('$path (${code.length})');
-          extractApis(code);
+          extractApis(code, path);
           for (final m in RegExp(r'''(?:src|href)="([^"]+)"|['"](/?(?:html|js|lang|lib)/[a-zA-Z0-9_/.-]+)['"]''').allMatches(code)) {
             var ref = m.group(1) ?? m.group(2);
             if (ref == null) continue;
@@ -384,46 +424,18 @@ class RouterClient {
           }
         } catch (_) {}
       }
+      // Only names that already carry their service prefix become routes;
+      // a bare name is kept for diagnostics, not turned into guessed paths.
       for (final name in objNames) {
-        discoveredApis.add('/api/$name');
-        if (!name.contains('/')) {
-          discoveredApis.add('/api/ntwk/$name');
-          discoveredApis.add('/api/system/$name');
+        if (name.contains('/')) {
+          discoveredApis.add(name.startsWith('api/') ? '/$name' : '/api/$name');
         }
       }
       diag['اكتشاف API من ملفات الواجهة'] =
           'ملفات: ${fetchedFiles.length}، objName: ${objNames.length}، مسارات: ${discoveredApis.length}';
-      await probeDiscovered();
+      // No mass probing: sections try only discovered routes that match
+      // their own keywords, so diagnostics stays free of 404 noise.
     } catch (_) {}
-  }
-
-  int probePriority(String ep) {
-    final l = ep.toLowerCase();
-    const keys = ['macfilter','qosclass','host','device','wlan','wifi','dsl','wan','traffic','flow','statistic','dns','dhcp','channel'];
-    for (var i = 0; i < keys.length; i++) { if (l.contains(keys[i])) return i; }
-    return keys.length;
-  }
-
-  Future<void> probeDiscovered() async {
-    var tried = 0;
-    final ordered = discoveredApis.toList()
-      ..sort((a, b) => probePriority(a).compareTo(probePriority(b)));
-    for (final ep in ordered) {
-      if (tried >= 40) break;
-      if (ep.contains('logout') || ep.contains('user_login') || ep.contains('usbdevice')) continue;
-      tried++;
-      try {
-        final resp = await http('GET', ep, timeoutSec: 3);
-        final data = parseAny(resp);
-        if (data != null && !isError(data)) {
-          var snip = resp.replaceAll(RegExp(r'\s+'), ' ').trim();
-          if (snip.length > 160) snip = snip.substring(0, 160);
-          successEps[ep] = snip;
-          diag[ep] = '✅ $snip';
-        }
-      } catch (_) {}
-    }
-    diag['المسارات الناجحة'] = '${successEps.length} من $tried اتجربت';
   }
 
   String shortErr(Object ex) {
@@ -434,11 +446,12 @@ class RouterClient {
     return m.length > 220 ? m.substring(0, 220) : m;
   }
 
-  /// Known-good first (cached), then candidates in small parallel batches.
-  /// Failed paths are remembered so repeat loads are fast. Discovery runs
-  /// lazily, only when the known candidates all fail.
+  /// Confirmed route first (cached), then only routes extracted from the
+  /// router's own interface files that match this section. Sequential and
+  /// capped, so a section never hammers the router with guessed paths.
+  /// Deep discovery runs once, lazily, when nothing known works.
   Future<Hit?> tryEndpoints(List<String> candidates, List<String> keywords) async {
-    final key = candidates.first;
+    final key = candidates.isNotEmpty ? candidates.first : keywords.join('|');
     final cached = hitCache[key];
     if (cached != null) {
       try {
@@ -455,39 +468,30 @@ class RouterClient {
           if (keywords.any(low.contains) && !eps.contains(d) && !failedEps.contains(d)) eps.add(d);
         }
       }
+      for (final c in candidates) { if (!eps.contains(c) && !failedEps.contains(c)) eps.add(c); }
       addFrom(successEps.keys);
       addFrom(discoveredApis);
-      for (final c in candidates) { if (!eps.contains(c) && !failedEps.contains(c)) eps.add(c); }
-      // Batches of 3 in parallel; first valid reply in batch order wins.
-      for (var i = 0; i < eps.length; i += 3) {
-        final batch = eps.skip(i).take(3).toList();
-        final results = await Future.wait(batch.map((ep) async {
-          try {
-            final resp = await http('GET', ep, timeoutSec: 5);
-            final data = parseAny(resp);
-            if (data != null && !isError(data)) return Hit(ep, data);
-            diag[ep] = '❌ رد غير صالح';
-          } catch (ex) {
-            diag[ep] = '❌ ${shortErr(ex)}';
-          }
-          failedEps.add(ep);
-          return null;
-        }));
-        for (final hit in results) {
-          if (hit != null) {
-            diag[hit.ep] = '✅ رد بنجاح';
-            successEps[hit.ep] = '✅ رد بنجاح';
-            failedEps.remove(hit.ep);
+      for (final ep in eps.take(8)) {
+        if (ep.contains('logout') || ep.contains('user_login') || ep.contains('usbdevice')) continue;
+        try {
+          final resp = await http('GET', ep, timeoutSec: 5);
+          final data = parseAny(resp);
+          if (data != null && !isError(data)) {
+            diag[ep] = '✅ رد بنجاح';
+            successEps[ep] = '✅ رد بنجاح';
+            failedEps.remove(ep);
+            final hit = Hit(ep, data);
             hitCache[key] = hit;
             return hit;
           }
+          diag[ep] = '❌ رد غير صالح';
+        } catch (ex) {
+          diag[ep] = '❌ ${shortErr(ex)}';
         }
+        failedEps.add(ep);
       }
-      if (attempt == 0) {
-        if (!discoveryDone) { await discoverApis(); continue; }
-        if (!await relogin()) break;
-        failedEps.clear();
-      }
+      if (attempt == 0 && !discoveryDone) { await discoverApis(); continue; }
+      break;
     }
     return null;
   }
@@ -831,7 +835,7 @@ mixin SectionState<T extends SectionPage> on State<T> {
   void setInfo(String s) { if (mounted) setState(() { info = s; loading = false; }); }
   void sectionError(String title) => setInfo(
       '$title\n\n⚠️ لسه مش قادرين نوصل لخدمة القسم ده في راوترك.\n'
-      'افتح قسم «التشخيص» وابعت سكرين شوت من فوق، وهنصلحها.');
+      'افتح قسم «التشخيص» ودوس «فحص عميق» عشان نستخرج خدمة القسم من ملفات الراوتر، وبعدين جرّب تاني.');
 
   Widget body(String title, List<Widget> children) {
     return Scaffold(
@@ -856,18 +860,78 @@ class _WifiState extends State<WifiPage> with SectionState {
   final Map<String, TextEditingController> fields = {};
   final Map<String, String> keys = {};
   @override void initState() { super.initState(); _load(); }
+  bool _has(String id) => keys.containsKey(id);
   Future<void> _load() async {
+    fields.clear(); keys.clear();
+    // Confirmed route first: /api/ntwk/wlaneffect
     final hit = await client.tryEndpoints(RouterClient.wifiEps, ['wlan', 'wifi', 'ssid']);
     if (hit == null || hit.obj == null) { sectionError('📶 إعدادات الواي فاي'); return; }
     client.wifiEp = hit.ep;
     client.wifiObj = _deepest(hit.data) ?? hit.obj;
-    _addField('اسم الشبكة (SSID)', 'ssid', ['ssid', 'name']);
-    _addField('كلمة سر الواي فاي', 'pass', ['password', 'psk', 'key', 'passphrase']);
-    _addField('القناة (0 أو auto = تلقائي)', 'channel', ['channel']);
-    _addField('قوة الإشارة', 'power', ['txpower', 'power', 'signal', 'strength']);
-    _addField('أقصى عدد أجهزة متصلة', 'maxsta', ['maxstation', 'maxsta', 'maxclient', 'maxuser', 'maxassoc']);
-    _addField('تحديد سرعة الواي فاي', 'rate', ['ratelimit', 'bandwidth', 'speedlimit', 'maxrate']);
-    setInfo(pretty(client.wifiObj));
+    void addAll() {
+      _addField('اسم الشبكة (SSID)', 'ssid', ['ssid']);
+      _addField('كلمة سر الواي فاي', 'pass',
+          ['password', 'psk', 'passphrase', 'wifikey', 'wpakey', 'key']);
+      _addField('القناة (0 أو auto = تلقائي)', 'channel', ['channel']);
+      _addField('قوة الإشارة', 'power', ['txpower', 'power', 'signal', 'strength']);
+      _addField('حد الأجهزة المتصلة', 'maxsta',
+          ['maxstation', 'maxsta', 'maxclient', 'maxuser', 'maxassoc',
+           'stationnum', 'accessnumber', 'maxnumber', 'limitnumber']);
+      _addField('تحديد سرعة الواي فاي', 'rate',
+          ['ratelimit', 'bandwidth', 'speedlimit', 'maxrate']);
+    }
+    addAll();
+    // SSID / password / device limit may live on another real wlan service.
+    // Extract routes from the router interface files once, then merge any
+    // wlan route that answers. No guessed paths, no 404 wall.
+    if (!_has('ssid') || !_has('pass') || !_has('maxsta')) {
+      if (!client.discoveryDone) await client.discoverApis();
+      final routes = client.discoveredApis.where((e) {
+        final l = e.toLowerCase();
+        return (l.contains('wlan') || l.contains('wifi') || l.contains('ssid')) &&
+            e != client.wifiEp && !client.failedEps.contains(e);
+      }).take(8).toList();
+      for (final ep in routes) {
+        if (_has('ssid') && _has('pass') && _has('maxsta')) break;
+        try {
+          final resp = await client.http('GET', ep, timeoutSec: 5);
+          final data = client.parseAny(resp);
+          if (data == null || client.isError(data)) continue;
+          client.successEps[ep] = '✅ رد بنجاح';
+          client.diag[ep] = '✅ رد بنجاح';
+          final obj = _deepest(data);
+          if (obj == null) continue;
+          // Merge only fields we still miss; keep wlaneffect as write target
+          // unless this route is the one carrying the editable fields.
+          final before = keys.length;
+          final saved = client.wifiObj;
+          client.wifiObj = obj;
+          addAll();
+          if (keys.length > before) {
+            client.wifiEp = ep;
+            client.wifiObj = {...?saved, ...obj};
+          } else {
+            client.wifiObj = saved;
+          }
+        } catch (ex) {
+          client.failedEps.add(ep);
+          client.diag[ep] = '❌ ${client.shortErr(ex)}';
+        }
+      }
+    }
+    final missing = <String>[
+      if (!_has('ssid')) 'اسم الشبكة',
+      if (!_has('pass')) 'كلمة السر',
+      if (!_has('maxsta')) 'حد الأجهزة',
+    ];
+    final sb = StringBuffer('📶 إعدادات الواي فاي\n\n');
+    sb.writeln(pretty(client.wifiObj));
+    if (missing.isNotEmpty) {
+      sb.writeln('\n⚠️ الراوتر ما بعتش: ${missing.join('، ')} في الردود اللي وصلتنا، '
+          'فمش هنعرض خانات فاضية أو أخطاء 404. '
+          'دوس «فحص عميق» تحت عشان نستخرج خدمة الواي فاي من ملفات الراوتر ونجرب تاني.');
+    }
+    setInfo(sb.toString());
   }
   Map<String, dynamic>? _deepest(dynamic data) {
     final all = <Map<String, dynamic>>[];
@@ -920,8 +984,15 @@ class _WifiState extends State<WifiPage> with SectionState {
       TextField(controller: e.value, decoration: InputDecoration(labelText: e.key)),
       const SizedBox(height: 12),
     ],
-    if (fields.isNotEmpty)
+    if (fields.isNotEmpty) ...[
       FilledButton(onPressed: _save, child: const Text('💾 حفظ إعدادات الواي فاي')),
+      const SizedBox(height: 12),
+    ],
+    FilledButton(onPressed: () async {
+      setState(() => loading = true);
+      await client.discoverApis(force: true);
+      await _load();
+    }, child: const Text('🔍 فحص عميق لخدمة الواي فاي')),
   ]);
 }
 
@@ -931,15 +1002,68 @@ class DevicesPage extends SectionPage { const DevicesPage({super.key, required s
 class _DevicesState extends State<DevicesPage> with SectionState {
   List<Map<String, dynamic>> devices = [];
   final macC = TextEditingController();
-  @override void initState() { super.initState(); _load(); }
-  Future<void> _load() async {
-    final hit = await client.tryEndpoints(RouterClient.deviceEps, ['host', 'device', 'station', 'client']);
-    if (hit == null) { sectionError('📱 الأجهزة المتصلة'); return; }
-    devices = findDeviceList(hit.data);
-    if (devices.isEmpty) {
-      setInfo('📱 الأجهزة المتصلة\n\nالرد وصل بس صيغته مش واضحة:\n\n${pretty(hit.data)}');
-    } else {
-      setInfo('📱 عدد الأجهزة المتصلة: ${devices.length}');
+  Timer? _timer;
+  bool _refreshing = false;
+  String _updatedAt = '';
+
+  @override void initState() {
+    super.initState();
+    _load(); // automatic on open, straight from the confirmed HostInfo service
+    _timer = Timer.periodic(const Duration(seconds: 15), (_) => _load(silent: true));
+  }
+  @override void dispose() { _timer?.cancel(); super.dispose(); }
+
+  bool _isActive(Map<String, dynamic> d) {
+    final v = d['Active'] ?? d['active'];
+    if (v == null) return true;
+    return v == true || v == 1 || '$v' == '1' || '$v'.toLowerCase() == 'true';
+  }
+  int _rssi(Map<String, dynamic> d) =>
+      int.tryParse(pick(d, ['rssi', 'signal'])) ?? -999;
+
+  Future<void> _load({bool silent = false}) async {
+    if (_refreshing) return;
+    _refreshing = true;
+    try {
+      dynamic data;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          final resp = await client.http('GET', '/api/system/HostInfo', timeoutSec: 8);
+          data = client.parseAny(resp);
+          if (data != null && !client.isError(data)) break;
+          data = null;
+        } catch (ex) {
+          client.diag['/api/system/HostInfo'] = '❌ ${client.shortErr(ex)}';
+        }
+        // Session may have expired: re-login once, automatically.
+        if (attempt == 0 && await client.relogin()) continue;
+        break;
+      }
+      if (!mounted) return;
+      if (data == null) {
+        if (!silent || devices.isEmpty) {
+          sectionError('📱 الأجهزة المتصلة');
+        }
+        return;
+      }
+      client.successEps['/api/system/HostInfo'] = '✅ رد بنجاح';
+      client.diag['/api/system/HostInfo'] = '✅ رد بنجاح';
+      final all = findDeviceList(data);
+      final active = all.where(_isActive).toList()
+        ..sort((a, b) => _rssi(b).compareTo(_rssi(a)));
+      devices = active;
+      final now = DateTime.now();
+      _updatedAt = '${now.hour.toString().padLeft(2, '0')}:'
+          '${now.minute.toString().padLeft(2, '0')}:'
+          '${now.second.toString().padLeft(2, '0')}';
+      if (devices.isEmpty) {
+        setInfo('📱 ما فيش أجهزة متصلة دلوقتي.\nآخر تحديث: $_updatedAt — بيحدّث لوحده كل 15 ثانية.');
+      } else {
+        setInfo('📱 الأجهزة المتصلة دلوقتي: ${devices.length}\n'
+            'آخر تحديث: $_updatedAt — بيحدّث لوحده كل 15 ثانية.');
+      }
+    } finally {
+      _refreshing = false;
     }
   }
   Future<void> _macFilter(String mac, bool block) async {
@@ -949,9 +1073,8 @@ class _DevicesState extends State<DevicesPage> with SectionState {
     for (final d in client.discoveredApis) {
       if (d.toLowerCase().contains('macfilter') && !eps.contains(d)) eps.add(d);
     }
-    for (final c in ['/api/ntwk/macfilter_host','/api/ntwk/mac_filter','/api/ntwk/wlan_macfilter','/api/system/macfilter']) {
-      if (!eps.contains(c)) eps.add(c);
-    }
+    // Only a macfilter route extracted from the router interface is used;
+    // guessed paths only ever returned 404 on this firmware.
     for (final ep in eps) {
       try {
         final resp = await client.writeTo(ep, {
@@ -969,12 +1092,21 @@ class _DevicesState extends State<DevicesPage> with SectionState {
     setInfo('🚫 ما قدرناش ننفذ على الراوتر من هنا.\nافتح «تشخيص» وابعت سكرين شوت من فوق.');
   }
   @override Widget build(BuildContext context) => body('📱 الأجهزة المتصلة', [
+    FilledButton.icon(
+      onPressed: () => _load(),
+      icon: const Icon(Icons.refresh),
+      label: const Text('تحديث الأجهزة دلوقتي')),
+    const SizedBox(height: 12),
     for (final d in devices) ...[
       Card(child: ListTile(
         leading: const Icon(Icons.devices, size: 32, color: Colors.teal),
         title: Text(pick(d, ['hostname','devname','devicename','name','host']).isEmpty
             ? 'جهاز بدون اسم' : pick(d, ['hostname','devname','devicename','name','host'])),
-        subtitle: Text('العنوان: ${pick(d, ['ipaddress','ip','address'])}\nMAC: ${pick(d, ['macaddress','mac','physaddress'])}'),
+        subtitle: Text('متصل ✅'
+            '${pick(d, ['rssi','signal']).isEmpty ? '' : ' • الإشارة: ${pick(d, ['rssi','signal'])} dBm'}'
+            '${pick(d, ['ipaddress','ip','address']).isEmpty ? '' : '\nالعنوان: ${pick(d, ['ipaddress','ip','address'])}'}'
+            '${pick(d, ['macaddress','mac','physaddress']).isEmpty ? '' : '\nMAC: ${pick(d, ['macaddress','mac','physaddress'])}'}'
+            '${pick(d, ['leasetime']).isEmpty ? '' : '\nمدة الإيجار: ${pick(d, ['leasetime'])}'}'),
       )),
       if (pick(d, ['macaddress','mac','physaddress']).isNotEmpty)
         Row(children: [
@@ -1257,7 +1389,7 @@ class _RebootState extends State<RebootPage> with SectionState {
     if (!await confirmDialog(context, 'إعادة تشغيل الراوتر',
         'النت هيفصل دقايق لحد ما الراوتر يرجع يشتغل. متأكد؟')) return;
     setState(() => loading = true);
-    final eps = <String>[...RouterClient.rebootEps];
+    final eps = <String>[]; // discovered reboot route only, no guessing
     for (final d in client.discoveredApis) {
       final low = d.toLowerCase();
       if ((low.contains('reboot') || low.contains('restart')) && !eps.contains(d)) eps.add(d);
@@ -1290,7 +1422,9 @@ class _DiagState extends State<DiagPage> with SectionState {
   @override void initState() { super.initState(); _build(); }
   void _build() {
     final sb = StringBuffer('🩺 تشخيص الاتصال بالراوتر\n\n');
-    sb.writeln('✅ المسارات الناجحة (${client.successEps.length}):');
+    sb.writeln('🗺️ خريطة المسارات الحقيقية المؤكدة:');
+    RouterClient.confirmedEps.forEach((k, v) => sb.writeln('• $k: $v'));
+    sb.writeln('\n✅ المسارات الناجحة (${client.successEps.length}):');
     if (client.successEps.isEmpty) sb.writeln('— لسه ما فيش مسارات ناجحة');
     client.successEps.forEach((k, v) => sb.writeln('• $k\n   $v'));
     sb.writeln('\nعنوان الراوتر: ${client.base}');
@@ -1298,21 +1432,31 @@ class _DiagState extends State<DiagPage> with SectionState {
     sb.writeln('الكوكي: ${client.cookie.isEmpty ? 'مش موجود ❌' : 'موجود ✅ طوله ${client.cookie.length}، أسماؤه: ${client.cookieJar.keys.toList()}'}');
     sb.writeln('deviceinfo: ${client.knownDev}');
     sb.writeln('lan_host: ${client.knownLan}');
+    final failures = client.diag.entries.where((e) => e.value.startsWith('❌')).length;
+    sb.writeln('\nمحاولات فاشلة: $failures (مش معروضة عشان التشخيص يفضل نضيف)');
     sb.writeln('\nobjNames المستخرجة (${client.objNames.length}):');
     for (final o in client.objNames) sb.writeln('• $o');
     sb.writeln('\nالملفات اللي اتجابت (${client.fetchedFiles.length}):');
     for (final f in client.fetchedFiles) sb.writeln('• $f');
-    sb.writeln('\nمسارات API المكتشفة من ملفات الواجهة (${client.discoveredApis.length}):');
-    if (client.discoveredApis.isEmpty) sb.writeln('— لسه ما اكتشفناش حاجة');
-    for (final a in client.discoveredApis) sb.writeln('• $a');
-    sb.writeln('\nنتائج تجربة المسارات:');
-    if (client.diag.isEmpty) sb.writeln('— لسه ما جربناش حاجة');
-    client.diag.forEach((k, v) => sb.writeln('• $k\n   $v'));
-    sb.writeln('\nلو قسم مش شغال، ابعت سكرين شوت من الصفحة دي.');
+    sb.writeln('\nمسارات مستخرجة من ملفات واجهة الراوتر (${client.discoveredApis.length}):');
+    if (client.discoveredApis.isEmpty) {
+      sb.writeln('— لسه ما عملناش فحص عميق، دوس الزرار تحت');
+    }
+    for (final a in client.discoveredApis) {
+      final src = client.discoveredSource[a];
+      sb.writeln('• $a${src == null ? '' : '  (من $src)'}');
+    }
+    sb.writeln('\nلو قسم مش شغال، اعمل فحص عميق وابعت سكرين شوت من الصفحة دي.');
     info = sb.toString();
     loading = false;
   }
   @override Widget build(BuildContext context) => body('🩺 تشخيص', [
+    FilledButton(onPressed: () async {
+      setState(() => loading = true);
+      await client.discoverApis(force: true);
+      if (mounted) setState(_build);
+    }, child: const Text('🔍 فحص عميق: استخراج الخدمات من ملفات الراوتر')),
+    const SizedBox(height: 12),
     FilledButton(onPressed: () => setState(_build), child: const Text('تحديث التشخيص')),
   ]);
 }
@@ -1369,38 +1513,79 @@ class _SpeedState extends State<SpeedPage> with SectionState {
   }
 
   Future<void> _run() async {
-    setState(() { running = true; ping = down = up = '...'; });
-    final http = HttpClient();
+    setState(() { running = true; ping = down = up = '...'; info = 'جاري قياس البينج...'; });
+    final http = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    String mbps(int bytes, int ms) =>
+        ms <= 0 ? '—' : '${(bytes * 8 / (ms / 1000) / 1e6).toStringAsFixed(1)} ميجابت/ث';
     try {
-      // Ping: router round-trip (local, no internet needed)
-      final pings = <int>[];
-      for (var i = 0; i < 3; i++) {
-        pings.add(await _timed(() async {
-          await client.http('GET', '/api/system/heartbeat', timeoutSec: 5);
-        }));
+      // Ping: internet round-trip, router as fallback. Each phase is
+      // independent so one failure never cancels the whole test.
+      try {
+        final pings = <int>[];
+        for (var i = 0; i < 3; i++) {
+          pings.add(await _timed(() async {
+            final req = await http.getUrl(
+                Uri.parse('https://speed.cloudflare.com/__down?bytes=0'))
+                .timeout(const Duration(seconds: 10));
+            req.headers.set('User-Agent', 'Shabakty/1.0');
+            final resp = await req.close().timeout(const Duration(seconds: 10));
+            await resp.drain<void>();
+          }));
+        }
+        pings.sort();
+        if (mounted) setState(() => ping = '${pings[1]} مللي ثانية');
+      } catch (_) {
+        try {
+          final ms = await _timed(() async {
+            await client.http('GET', '/api/system/heartbeat', timeoutSec: 5);
+          });
+          if (mounted) setState(() => ping = '$ms مللي ثانية (للراوتر)');
+        } catch (ex) {
+          if (mounted) setState(() => ping = 'ما اتقاسش');
+        }
       }
-      pings.sort();
-      if (mounted) setState(() => ping = '${pings[1]} مللي ثانية');
-      // Download: 10 MB from Cloudflare
-      var bytes = 0;
-      final dms = await _timed(() async {
-        final req = await http.getUrl(Uri.parse('https://speed.cloudflare.com/__down?bytes=10000000'));
-        final resp = await req.close();
-        await for (final chunk in resp) { bytes += chunk.length; }
-      });
-      if (mounted) setState(() => down = '${(bytes * 8 / (dms / 1000) / 1e6).toStringAsFixed(1)} ميجابت/ث');
-      // Upload: 2 MB to Cloudflare
-      final payload = List<int>.filled(2000000, 65);
-      final ums = await _timed(() async {
-        final req = await http.postUrl(Uri.parse('https://speed.cloudflare.com/__up'));
-        req.contentLength = payload.length;
-        req.add(payload);
-        final resp = await req.close();
-        await resp.drain<void>();
-      });
-      if (mounted) setState(() => up = '${(payload.length * 8 / (ums / 1000) / 1e6).toStringAsFixed(1)} ميجابت/ث');
-    } catch (ex) {
-      if (mounted) setState(() => info = '⚠️ الاختبار ما كملش: ${client.shortErr(ex)}');
+      // Download: stream up to 25 MB, stop after ~8 seconds of measuring.
+      if (mounted) setState(() => info = 'جاري قياس سرعة التنزيل...');
+      try {
+        var bytes = 0;
+        final sw = Stopwatch()..start();
+        final req = await http.getUrl(
+            Uri.parse('https://speed.cloudflare.com/__down?bytes=25000000'))
+            .timeout(const Duration(seconds: 15));
+        req.headers.set('User-Agent', 'Shabakty/1.0');
+        final resp = await req.close().timeout(const Duration(seconds: 15));
+        if (resp.statusCode >= 400) throw Exception('خادم الاختبار رد ${resp.statusCode}');
+        await for (final chunk in resp.timeout(const Duration(seconds: 20))) {
+          bytes += chunk.length;
+          if (sw.elapsedMilliseconds > 8000) break;
+        }
+        if (mounted) setState(() => down = mbps(bytes, sw.elapsedMilliseconds));
+      } catch (ex) {
+        if (mounted) setState(() => down = 'ما اتقاستش');
+      }
+      // Upload: 5 MB with a hard timeout.
+      if (mounted) setState(() => info = 'جاري قياس سرعة الرفع...');
+      try {
+        final payload = List<int>.filled(5000000, 65);
+        final ums = await _timed(() async {
+          final req = await http.postUrl(Uri.parse('https://speed.cloudflare.com/__up'))
+              .timeout(const Duration(seconds: 15));
+          req.headers.set('User-Agent', 'Shabakty/1.0');
+          req.headers.set('Content-Type', 'application/octet-stream');
+          req.contentLength = payload.length;
+          req.add(payload);
+          final resp = await req.close().timeout(const Duration(seconds: 30));
+          await resp.drain<void>().timeout(const Duration(seconds: 10));
+        });
+        if (mounted) setState(() => up = mbps(payload.length, ums));
+      } catch (ex) {
+        if (mounted) setState(() => up = 'ما اتقاستش');
+      }
+      if (mounted) {
+        setState(() => info = (down.contains('ميجابت') || up.contains('ميجابت'))
+            ? '✅ خلص الاختبار. دوس الزر تاني لو عاوز تقيس من جديد.'
+            : '⚠️ ما قدرناش نقيس السرعة دلوقتي. اتأكد إن النت شغال وجرّب تاني.');
+      }
     } finally {
       http.close(force: true);
       if (mounted) setState(() => running = false);
@@ -1419,7 +1604,7 @@ class _SpeedState extends State<SpeedPage> with SectionState {
 
   @override
   Widget build(BuildContext context) => body('🚀 اختبار سرعة الشبكة', [
-        _result(Icons.network_ping_outlined, 'البينج (للراوتر)', ping),
+        _result(Icons.network_ping_outlined, 'البينج', ping),
         const SizedBox(height: 12),
         _result(Icons.download_outlined, 'سرعة التنزيل', down),
         const SizedBox(height: 12),
@@ -1432,7 +1617,7 @@ class _SpeedState extends State<SpeedPage> with SectionState {
               : const Icon(Icons.play_arrow),
           label: Text(running ? 'جاري الاختبار...' : 'ابدأ الاختبار')),
         const SizedBox(height: 12),
-        const Text('البينج بيقيس سرعة الرد من راوترك، والتنزيل والرفع بيقيسوا سرعة النت الفعلية.',
+        const Text('زر واحد بيقيس البينج والتنزيل والرفع، وبياخد حوالي نص دقيقة.',
             textAlign: TextAlign.center, style: TextStyle(color: brown)),
       ]);
 }
