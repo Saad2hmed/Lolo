@@ -974,7 +974,7 @@ class _RouterPageState extends State<RouterPage> {
         onPageStarted: (_) { if (mounted) setState(() => _loading = true); },
         onPageFinished: (_) { if (mounted) setState(() => _loading = false); },
         // The router uses a self-signed certificate; proceed only for it.
-        onSslAuthError: (error) async {
+        onSSlAuthError: (error) async {
           await error.proceed();
         },
       ))
