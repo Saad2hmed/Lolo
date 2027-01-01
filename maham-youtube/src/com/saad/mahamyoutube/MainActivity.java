@@ -316,6 +316,18 @@ public class MainActivity extends Activity {
     boolean audioOnlyOn = false;
     boolean focusOn = false;
     Button focusBtn;
+    // v8.7: surround/wider audio, focus exit chip, gesture state,
+    // animated audio-only bars
+    boolean surroundOn = false;
+    Button surroundBtn;
+    android.media.audiofx.Virtualizer surroundFx;
+    Equalizer surroundEq;
+    View focusExitView;
+    ViewGroup.LayoutParams focusOrigLp;
+    View brightFillView;
+    float brightLevel = 0.85f;
+    LinearLayout audioBarsBox;
+    Runnable audioBarsTick;
     boolean nightOn = false;
     Button nightBtn;
     View nightDim;
@@ -556,7 +568,7 @@ public class MainActivity extends Activity {
         loading.setGravity(Gravity.CENTER);
         loading.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         col.addView(loading);
-        TextView ver = tv("نسخة 8.6", 13, GOLD, true);
+        TextView ver = tv("نسخة 8.7", 13, GOLD, true);
         ver.setGravity(Gravity.CENTER);
         ver.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         ver.setPadding(0, dp(34), 0, 0);
@@ -1243,7 +1255,7 @@ public class MainActivity extends Activity {
             banner.setLayoutParams(bLp);
             col.addView(banner);
         }
-        TextView ver = centerTv("مهام يوتيوب · نسخة 8.6", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 0));
@@ -1466,7 +1478,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(9));
         barLp.topMargin = dp(14); storage.addView(bar, barLp);
         col.addView(storage);
-        TextView ver = centerTv("مهام يوتيوب · نسخة 8.6", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 0));
@@ -1772,7 +1784,7 @@ public class MainActivity extends Activity {
             }
         });
         col.addView(start);
-        TextView ver = centerTv("مهام يوتيوب · نسخة 8.6", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 0));
@@ -2133,6 +2145,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "حصلت مشكلة في تحميل القوائم", Toast.LENGTH_LONG).show();
         }
         loadAddedVideos();
+        applyVideoOrders();
         applyPlaylistOrder();
     }
     // ---------- v7.5: drag reorder playlists (persisted) ----------
@@ -2158,6 +2171,223 @@ public class MainActivity extends Activity {
         // manual order is the default sort, so it shows everywhere
         prefs.edit().putString("playlist_order", sb.toString())
                 .putInt("sort_mode", 0).apply();
+    }
+    // ---------- v8.7: drag reorder videos inside a playlist ----------
+    // Order is stored per playlist as video positions; done keys,
+    // positions and resume places are untouched, only list order.
+    void applyVideoOrders() {
+        try {
+            for (Playlist pl : playlists) {
+                String ord = prefs.getString("video_order_" + pl.id, "");
+                if (ord == null || ord.isEmpty()) continue;
+                final java.util.Map<Integer,Integer> rank = new HashMap<>();
+                String[] parts = ord.split(",");
+                for (int i = 0; i < parts.length; i++)
+                    rank.put(Integer.parseInt(parts[i].trim()), i);
+                Collections.sort(pl.videos, (a, b) -> Integer.compare(
+                        rank.containsKey(a.position) ? rank.get(a.position)
+                                : 10000 + a.position,
+                        rank.containsKey(b.position) ? rank.get(b.position)
+                                : 10000 + b.position));
+            }
+        } catch (Exception ignored) {}
+    }
+    void saveVideoOrder(Playlist pl) {
+        StringBuilder sb = new StringBuilder();
+        for (Video v : pl.videos) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(v.position);
+        }
+        prefs.edit().putString("video_order_" + pl.id, sb.toString())
+                .putInt("vid_sort", 0).apply();
+    }
+    void showReorderVideos(final Playlist p) {
+        rememberScreen("playlist", p.id);
+        screen = 4; currentPlaylist = p; currentVideo = null;
+        LinearLayout col = column();
+        col.setPadding(dp(18), dp(18), dp(18), dp(28));
+        col.addView(pageTitle86("ترتيب الفيديوهات", p.title,
+                v -> showPlaylist(p), "list", "رتّب قوائمك",
+                v -> showReorderPlaylists()));
+        LinearLayout hint = new LinearLayout(this);
+        hint.setOrientation(LinearLayout.HORIZONTAL);
+        hint.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        hint.setGravity(Gravity.CENTER_VERTICAL);
+        hint.setBackground(rounded(CARD, BORDER, 1, 20));
+        hint.setElevation(dp(4));
+        hint.setPadding(dp(16), dp(14), dp(16), dp(14));
+        FrameLayout hintIcon = iconBadge("list", 56, 30, GOLD, CHIP_BG, 999);
+        LinearLayout.LayoutParams hiLp = new LinearLayout.LayoutParams(dp(56), dp(56));
+        hiLp.setMarginEnd(dp(14)); hintIcon.setLayoutParams(hiLp);
+        hint.addView(hintIcon);
+        LinearLayout hintTexts = new LinearLayout(this);
+        hintTexts.setOrientation(LinearLayout.VERTICAL);
+        hintTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        hintTexts.addView(tv("اسحب الفيديو لمكانه", 18, TEXT, true));
+        TextView hintSub = tv("امسك المقبض الدهبي واسحب لفوق أو لتحت، "
+                + "والترتيب بيتحفظ لوحده وبيبان في القائمة على طول",
+                13.5f, MUTED, false);
+        hintSub.setPadding(0, dp(3), 0, dp(8));
+        hintTexts.addView(hintSub);
+        TextView editChip = metaPill("✓ وضع التعديل", true);
+        LinearLayout.LayoutParams ecLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        editChip.setLayoutParams(ecLp);
+        hintTexts.addView(editChip);
+        hint.addView(hintTexts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        hintLp.bottomMargin = dp(14); hint.setLayoutParams(hintLp);
+        col.addView(hint);
+        final LinearLayout listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        listBox.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        col.addView(listBox);
+        final java.util.List<View> rows = new ArrayList<>();
+        final java.util.List<TextView> posChips = new ArrayList<>();
+        for (int vi = 0; vi < p.videos.size(); vi++) {
+            final Video vid = p.videos.get(vi);
+            final boolean done = isDone(p, vid);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(rounded(CARD, BORDER, 1, 20));
+            row.setElevation(dp(5));
+            row.setPadding(dp(10), dp(10), dp(10), dp(10));
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(98));
+            rLp.bottomMargin = dp(10); row.setLayoutParams(rLp);
+            row.setTag(vid);
+            LinearLayout handle = new LinearLayout(this);
+            handle.setOrientation(LinearLayout.VERTICAL);
+            handle.setGravity(Gravity.CENTER);
+            handle.setContentDescription("اسحب لترتيب " + vid.title);
+            for (int d = 0; d < 5; d++) {
+                View dot = new View(this);
+                dot.setBackground(rounded(GOLD, GOLD, 0, 999));
+                LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(6), dp(6));
+                dotLp.topMargin = dp(3); dotLp.bottomMargin = dp(3);
+                handle.addView(dot, dotLp);
+            }
+            LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(dp(30),
+                    ViewGroup.LayoutParams.MATCH_PARENT);
+            hLp.setMarginEnd(dp(6)); handle.setLayoutParams(hLp);
+            row.addView(handle);
+            FrameLayout tw = thumbBox86(vid.ytId, 78, 78, 14);
+            LinearLayout.LayoutParams twLp = new LinearLayout.LayoutParams(dp(78), dp(78));
+            twLp.setMarginEnd(dp(12)); tw.setLayoutParams(twLp);
+            row.addView(tw);
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            texts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            TextView t = tv(vid.title, 16, done ? MUTED : TEXT, true);
+            t.setMaxLines(2); t.setEllipsize(TextUtils.TruncateAt.END);
+            texts.addView(t);
+            TextView meta = tv(fmtDur(vid.durationSecs)
+                    + (done ? " · خلصته ✓" : " · لسه ما خلصش"),
+                    13, MUTED, false);
+            meta.setPadding(0, dp(4), 0, dp(8));
+            texts.addView(meta);
+            TextView posChip = metaPill("⇅ الموضع " + (vi + 1), false);
+            LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            posChip.setLayoutParams(pcLp);
+            texts.addView(posChip);
+            posChips.add(posChip);
+            row.addView(texts, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            FrameLayout play = goldPlayCircle(52);
+            play.setClickable(true); play.setForeground(ripple());
+            play.setContentDescription("شغّل " + vid.title);
+            LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(dp(52), dp(52));
+            playLp.setMarginStart(dp(8)); play.setLayoutParams(playLp);
+            play.setOnClickListener(v -> showPlayer(p, vid));
+            row.addView(play);
+            final float[] startY = new float[1];
+            final float[] startTrans = new float[1];
+            View.OnTouchListener drag = (view, event) -> {
+                int idx = rows.indexOf(row);
+                if (idx < 0) return false;
+                if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                    startY[0] = event.getRawY();
+                    startTrans[0] = row.getTranslationY();
+                    row.setElevation(dp(18));
+                    row.setScaleX(1.02f); row.setScaleY(1.02f);
+                    row.setBackground(rounded(CARD_NEXT, GOLD, 2, 20));
+                    posChips.get(idx).setText("جارِ السحب · الموضع " + (idx + 1));
+                    view.performHapticFeedback(
+                            android.view.HapticFeedbackConstants.LONG_PRESS);
+                    try { if (row.getParent() != null)
+                        row.getParent().requestDisallowInterceptTouchEvent(true);
+                    } catch (Exception ignored) {}
+                    return true;
+                } else if (event.getAction() == MotionEvent.ACTION_MOVE) {
+                    float dy = event.getRawY() - startY[0];
+                    row.setTranslationY(startTrans[0] + dy);
+                    int rowH = dp(108);
+                    int target = Math.max(0, Math.min(rows.size() - 1,
+                            idx + Math.round((startTrans[0] + dy) / rowH)));
+                    if (target != idx) {
+                        Video moved = p.videos.remove(idx);
+                        p.videos.add(target, moved);
+                        rows.remove(idx); rows.add(target, row);
+                        TextView movedChip = posChips.remove(idx);
+                        posChips.add(target, movedChip);
+                        listBox.removeView(row);
+                        listBox.addView(row, target);
+                        startY[0] = event.getRawY();
+                        startTrans[0] = 0;
+                        row.setTranslationY(0);
+                        for (int i = 0; i < posChips.size(); i++)
+                            posChips.get(i).setText(i == target
+                                    ? "جارِ السحب · الموضع " + (i + 1)
+                                    : "⇅ الموضع " + (i + 1));
+                        saveVideoOrder(p);
+                        view.performHapticFeedback(
+                                android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+                    }
+                    return true;
+                } else if (event.getAction() == MotionEvent.ACTION_UP
+                        || event.getAction() == MotionEvent.ACTION_CANCEL) {
+                    row.setTranslationY(0);
+                    row.setElevation(dp(5));
+                    row.setScaleX(1f); row.setScaleY(1f);
+                    row.setBackground(rounded(CARD, BORDER, 1, 20));
+                    int now = rows.indexOf(row);
+                    for (int i = 0; i < posChips.size(); i++)
+                        posChips.get(i).setText("⇅ الموضع " + (i + 1));
+                    saveVideoOrder(p);
+                    Toast.makeText(this, "تم النقل إلى الموضع " + (now + 1)
+                            + " واتحفظ ترتيب الفيديوهات", Toast.LENGTH_SHORT).show();
+                    return true;
+                }
+                return false;
+            };
+            handle.setOnTouchListener(drag);
+            rows.add(row);
+            listBox.addView(row);
+        }
+        Button save = goldButton("✓  حفظ الترتيب ورجوع للقائمة");
+        save.setTextSize(17);
+        save.setOnClickListener(v -> {
+            saveVideoOrder(p);
+            Toast.makeText(this, "اتحفظ ترتيب الفيديوهات", Toast.LENGTH_SHORT).show();
+            showPlaylist(p);
+        });
+        LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(60));
+        saveLp.topMargin = dp(6); saveLp.bottomMargin = dp(12);
+        save.setLayoutParams(saveLp);
+        col.addView(save);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
+        ver.setPadding(0, dp(6), 0, dp(6));
+        col.addView(ver);
+        setScreen(withBottomNav(scroll(col), 1));
     }
     void showReorderPlaylists() {
         rememberScreen("reorder", -1);
@@ -2394,7 +2624,7 @@ public class MainActivity extends Activity {
         botLp.topMargin = dp(6); botLp.bottomMargin = dp(12);
         bottom.setLayoutParams(botLp);
         col.addView(bottom);
-        TextView ver = centerTv("مهام يوتيوب · نسخة 8.6", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -2436,7 +2666,83 @@ public class MainActivity extends Activity {
     boolean isDone(Playlist p, Video v) {
         return prefs.getBoolean(p.id + "_" + v.position, v.doneDefault);
     }
+    // v8.7: celebrate a newly earned badge once, with a designed
+    // dialog + haptic. Already-earned badges never re-celebrate.
+    java.util.Set<String> earnedBadgeTitles() {
+        java.util.Set<String> out = new HashSet<>();
+        try {
+            for (String[] b : allBadges())
+                if ("1".equals(b[3])) out.add(b[1]);
+        } catch (Exception ignored) {}
+        return out;
+    }
+    void celebrateNewBadges(java.util.Set<String> before) {
+        try {
+            java.util.Set<String> celebrated = new HashSet<>(
+                    prefs.getStringSet("celebrated_badges",
+                            new HashSet<String>()));
+            String[] fresh = null;
+            for (String[] b : allBadges()) {
+                if ("1".equals(b[3]) && !before.contains(b[1])
+                        && !celebrated.contains(b[1])) { fresh = b; break; }
+            }
+            // record every currently earned badge as seen, so an old
+            // badge (e.g. خلصت 10 فيديو) never pops up later
+            for (String t : earnedBadgeTitles()) celebrated.add(t);
+            prefs.edit().putStringSet("celebrated_badges", celebrated).apply();
+            if (fresh == null) return;
+            final String[] badge = fresh;
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            box.setGravity(Gravity.CENTER_HORIZONTAL);
+            box.setBackground(rounded(CARD, GOLD, 2, 24));
+            box.setPadding(dp(22), dp(24), dp(22), dp(18));
+            FrameLayout circ = iconBadge(badge[0], 84, 44, ON_GOLD, GOLD, 999);
+            circ.setBackground(goldGradient(999));
+            circ.setElevation(dp(8));
+            box.addView(circ, new LinearLayout.LayoutParams(dp(84), dp(84)));
+            TextView head = centerTv("شارة جديدة يا بطل! 🎉", 22, GOLD, true);
+            head.setPadding(0, dp(14), 0, dp(4));
+            box.addView(head);
+            box.addView(centerTv(badge[1], 19, TEXT, true));
+            TextView sub = centerTv(badge[2] + " · مستواك " + levelOf()
+                    + " · " + pointsTotal() + " نقطة", 14, MUTED, false);
+            sub.setPadding(0, dp(6), 0, dp(14));
+            box.addView(sub);
+            Button ok = goldButton("برافو عليّا، كمّل");
+            box.addView(ok, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(54)));
+            Button see = chipButton("شوف إنجازاتي");
+            LinearLayout.LayoutParams seeLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+            seeLp.topMargin = dp(10); see.setLayoutParams(seeLp);
+            box.addView(see);
+            AlertDialog dlg = new AlertDialog.Builder(this)
+                    .setView(box).create();
+            try {
+                if (dlg.getWindow() != null)
+                    dlg.getWindow().setBackgroundDrawable(
+                            new android.graphics.drawable.ColorDrawable(
+                                    Color.TRANSPARENT));
+            } catch (Exception ignored) {}
+            ok.setOnClickListener(v -> dlg.dismiss());
+            see.setOnClickListener(v -> { dlg.dismiss(); showAchievements(); });
+            dlg.show();
+            box.setScaleX(0.85f); box.setScaleY(0.85f); box.setAlpha(0f);
+            box.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                    .setDuration(320).start();
+            circ.animate().rotationBy(360f).setDuration(650).start();
+            try {
+                box.performHapticFeedback(Build.VERSION.SDK_INT >= 30
+                        ? android.view.HapticFeedbackConstants.CONFIRM
+                        : android.view.HapticFeedbackConstants.LONG_PRESS);
+            } catch (Exception ignored) {}
+        } catch (Exception ignored) {}
+    }
     void setDone(Playlist p, Video v, boolean done) {
+        final java.util.Set<String> badgesBefore =
+                done ? earnedBadgeTitles() : null;
         SharedPreferences.Editor ed = prefs.edit()
                 .putBoolean(p.id + "_" + v.position, done);
         if (done) ed.putInt("doneat_" + p.id + "_" + v.position,
@@ -2450,6 +2756,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "قربت تخلص قائمة " + p.title + "، فاضل لك " + left + " فيديو بس", Toast.LENGTH_LONG).show();
             else if (left == 0)
                 Toast.makeText(this, "كملت قائمة " + p.title + " كلها، برافو عليك!", Toast.LENGTH_LONG).show();
+            if (badgesBefore != null)
+                mainHandler.postDelayed(
+                        () -> celebrateNewBadges(badgesBefore), 350);
         }
     }
     int dayNum(long t){ java.util.Calendar c=java.util.Calendar.getInstance(); c.setTimeInMillis(t);
@@ -2973,7 +3282,7 @@ public class MainActivity extends Activity {
         addLp.bottomMargin = dp(12); addBtn.setLayoutParams(addLp);
         addBtn.setOnClickListener(v -> showDailyGoalPicker());
         col.addView(addBtn);
-        TextView ver = centerTv("مهام يوتيوب · نسخة 8.6", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
         ver.setPadding(0, dp(4), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 0));
@@ -3366,7 +3675,7 @@ public class MainActivity extends Activity {
             footTv.setGravity(Gravity.CENTER);
             col.addView(footTv);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 8.6", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(10), 0, dp(6));
         col.addView(ver);
@@ -3980,7 +4289,7 @@ public class MainActivity extends Activity {
             fLp.setMarginStart(dp(12)); banner.addView(follow, fLp);
             col.addView(banner);
         }
-        TextView ver = centerTv("مهام يوتيوب · نسخة 8.6", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
         ver.setPadding(0, dp(4), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 3));
@@ -4347,7 +4656,7 @@ public class MainActivity extends Activity {
         addBtn.setLayoutParams(addLp);
         addBtn.setOnClickListener(v -> showDailyGoal());
         col.addView(addBtn);
-        TextView ver = centerTv("مهام يوتيوب · نسخة 8.6", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
         ver.setPadding(0, dp(4), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 3));
@@ -4733,6 +5042,14 @@ public class MainActivity extends Activity {
             o.put("accent_idx",prefs.getInt("accent_idx",0));
             o.put("watch_ms_month",prefs.getLong("watch_ms_"+monthKey(),0));
             o.put("watch_month_key",monthKey());
+            JSONObject vord=new JSONObject();
+            for(Playlist pl:playlists){
+                String vo=prefs.getString("video_order_"+pl.id,"");
+                if(!vo.isEmpty()) vord.put(String.valueOf(pl.id),vo);
+            }
+            o.put("video_orders",vord);
+            o.put("playlist_order",prefs.getString("playlist_order",""));
+            o.put("surround_on",prefs.getBoolean("surround_on",false));
             return o.toString(2);
         }catch(Exception e){ return "{}"; }
     }
@@ -4763,6 +5080,14 @@ public class MainActivity extends Activity {
             if(o.has("total_watch_ms")) ed.putLong("total_watch_ms",o.optLong("total_watch_ms"));
             if(o.has("accent_idx")) ed.putInt("accent_idx",o.optInt("accent_idx"));
             if(o.has("watch_ms_month")&&o.has("watch_month_key")) ed.putLong("watch_ms_"+o.optString("watch_month_key"),o.optLong("watch_ms_month"));
+            JSONObject vord=o.optJSONObject("video_orders");
+            if(vord!=null){ java.util.Iterator<String> it=vord.keys();
+                while(it.hasNext()){ String k=it.next();
+                    ed.putString("video_order_"+k,vord.optString(k)); } }
+            if(o.has("playlist_order"))
+                ed.putString("playlist_order",o.optString("playlist_order"));
+            if(o.has("surround_on"))
+                ed.putBoolean("surround_on",o.optBoolean("surround_on"));
             ed.commit(); loadData(); return true;
         }catch(Exception e){ return false; }
     }
@@ -6346,7 +6671,7 @@ public class MainActivity extends Activity {
         discover.setOnClickListener(v -> showPlaylists());
         banner.addView(discover);
         col.addView(banner);
-        TextView ver = tv("مهام يوتيوب · نسخة 8.6", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -7146,7 +7471,7 @@ public class MainActivity extends Activity {
         col.addView(summary);
         col.addView(challengeCard());
         col.addView(monthlyReportCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 8.6", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 3));
     }
@@ -7785,7 +8110,7 @@ public class MainActivity extends Activity {
         footName.setIncludeFontPadding(false);
         footName.setPadding(0, dp(7), 0, dp(3));
         col.addView(footName);
-        TextView footVer = tv("الإصدار 8.6", 11.5f, MUTED, false);
+        TextView footVer = tv("الإصدار 8.7", 11.5f, MUTED, false);
         footVer.setGravity(Gravity.CENTER);
         footVer.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         footVer.setIncludeFontPadding(false);
@@ -8142,7 +8467,7 @@ public class MainActivity extends Activity {
         reorderCta.setOnClickListener(v -> showReorderPlaylists());
         col.addView(reorderCta);
         col.addView(nearlyFinishedCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 8.6", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
@@ -9215,7 +9540,7 @@ public class MainActivity extends Activity {
         }
         col.addView(quick);
 
-        TextView verHome = tv("نسخة 8.6", 12, MUTED, false);
+        TextView verHome = tv("نسخة 8.7", 12, MUTED, false);
         verHome.setGravity(Gravity.CENTER);
         verHome.setPadding(0, dp(6), 0, dp(6));
         col.addView(verHome);
@@ -9296,14 +9621,16 @@ public class MainActivity extends Activity {
         dotsBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle(p.title)
                 .setItems(new String[]{"افتحها في يوتيوب", "انسخ لينك القائمة",
-                        "شارك القائمة", "رتّب قوائمك بالسحب", "تنزيلاتي"},
+                        "شارك القائمة", "رتّب الفيديوهات بالسحب",
+                        "رتّب قوائمك بالسحب", "تنزيلاتي"},
                         (d, w) -> {
                             if (w == 0) openGreenTuberPlaylist(p);
                             else if (w == 1) copyText(
                                     "https://www.youtube.com/playlist?list=" + p.ytId);
                             else if (w == 2) shareText(p.title,
                                     "https://www.youtube.com/playlist?list=" + p.ytId);
-                            else if (w == 3) showReorderPlaylists();
+                            else if (w == 3) showReorderVideos(p);
+                            else if (w == 4) showReorderPlaylists();
                             else showDownloads();
                         }).show());
         LinearLayout.LayoutParams dotsLp = new LinearLayout.LayoutParams(dp(48), dp(48));
@@ -9568,6 +9895,8 @@ public class MainActivity extends Activity {
             secRow.addView(secTexts, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             String[] sortLabels2 = {"الافتراضي", "الأقصر", "الأطول", "الأحدث إضافة"};
+            String[] sortItems2 = {"الافتراضي (ترتيبك بالسحب)", "الأقصر",
+                    "الأطول", "الأحدث إضافة", "⇅ رتّب الفيديوهات بالسحب"};
             int vidSort = prefs.getInt("vid_sort", 0);
             TextView sortBtn = tv(sortLabels2[vidSort] + "  \u2304", 15, GOLD, true);
             sortBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
@@ -9575,7 +9904,8 @@ public class MainActivity extends Activity {
             sortBtn.setContentDescription("ترتيب الفيديوهات");
             sortBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
                     .setTitle("رتّب الفيديوهات إزاي؟")
-                    .setItems(sortLabels2, (dlg, w) -> {
+                    .setItems(sortItems2, (dlg, w) -> {
+                        if (w == 4) { showReorderVideos(p); return; }
                         prefs.edit().putInt("vid_sort", w).apply();
                         refresh[0].run();
                     }).show());
@@ -9656,7 +9986,7 @@ public class MainActivity extends Activity {
         };
         refresh[0].run();
 
-        TextView verPl = tv("مهام يوتيوب · نسخة 8.6", 12, MUTED, false);
+        TextView verPl = tv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
         verPl.setGravity(Gravity.CENTER);
         verPl.setPadding(0, dp(6), 0, dp(6));
         body.addView(verPl);
@@ -9926,6 +10256,14 @@ public class MainActivity extends Activity {
         if (audioOnlyBtn != null) {
             audioOnlyBtn.setText(audioOnlyOn ? "\u2713 صوت بس" : "صوت بس");
             styleChip(audioOnlyBtn, audioOnlyOn);
+        }
+        if (surroundBtn != null) {
+            surroundBtn.setText(surroundOn ? "\u2713 صوت محيطي" : "صوت محيطي");
+            styleChip(surroundBtn, surroundOn);
+        }
+        if (focusBtn != null) {
+            focusBtn.setText(focusOn ? "\u2713 وضع التركيز" : "وضع التركيز");
+            styleChip(focusBtn, focusOn);
         }
     }
     Button overlayIcon(String glyph, float sizeSp) {
@@ -10475,7 +10813,7 @@ public class MainActivity extends Activity {
         banner.addView(bnBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(46)));
         col.addView(banner);
-        TextView ver = tv("مهام يوتيوب · نسخة 8.6", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
@@ -10618,15 +10956,140 @@ public class MainActivity extends Activity {
             Toast.makeText(this,"معرفناش نشارك صورة التقدم",Toast.LENGTH_LONG).show();
         }
     }
+    // v8.7 nicer focus: video fills the screen, everything else
+    // hides (top bar, content, controls, system bars), small exit
+    // chip stays. Resize is in place, playback never restarts.
     void toggleFocus() {
         focusOn = !focusOn;
+        int savedPos = 0; boolean wasPlaying = false;
+        try {
+            if (videoView != null) {
+                savedPos = videoView.getCurrentPosition();
+                wasPlaying = videoView.isPlaying();
+            }
+        } catch (Exception ignored) {}
         if (playerContentScroll != null)
             playerContentScroll.setVisibility(focusOn ? View.GONE : View.VISIBLE);
         if (playerTopBar != null)
             playerTopBar.setVisibility(focusOn ? View.GONE : View.VISIBLE);
+        if (focusExitView != null)
+            focusExitView.setVisibility(focusOn ? View.VISIBLE : View.GONE);
+        if (focusBtn != null) {
+            focusBtn.setText(focusOn ? "✓ وضع التركيز" : "وضع التركيز");
+            styleChip(focusBtn, focusOn);
+        }
+        try {
+            if (focusOn) {
+                hideControls();
+                if (!isFullscreen && videoBox != null) {
+                    focusOrigLp = videoBox.getLayoutParams();
+                    videoBox.setLayoutParams(new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+                }
+                getWindow().addFlags(
+                        WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                getWindow().getDecorView().setSystemUiVisibility(
+                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+            } else {
+                if (!isFullscreen) {
+                    if (videoBox != null && focusOrigLp != null)
+                        videoBox.setLayoutParams(focusOrigLp);
+                    getWindow().clearFlags(
+                            WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                    getWindow().getDecorView().setSystemUiVisibility(
+                            View.SYSTEM_UI_FLAG_VISIBLE);
+                }
+                showControls(true);
+            }
+        } catch (Exception ignored) {}
+        guardPositionAfterResize(savedPos, wasPlaying);
         Toast.makeText(this, focusOn
-                ? "وضع التركيز شغال، دوس على الفيديو عشان تخرج منه"
+                ? "وضع التركيز شغال، دوس «خروج» أو على الفيديو عشان تخرج"
                 : "خرجت من وضع التركيز", Toast.LENGTH_SHORT).show();
+    }
+    // ---------- v8.7: surround / wider audio ----------
+    // Honest limit: phone speakers cannot do true surround. This
+    // uses Android Virtualizer (headphone widening) + a gentle wide
+    // EQ on the player session, so sound feels wider/clearer,
+    // best with headphones. It never mutes or restarts playback.
+    boolean applySurround() {
+        try {
+            if (!surroundOn || nativeMp == null) return false;
+            releaseSurroundFx();
+            int session = nativeMp.getAudioSessionId();
+            boolean any = false;
+            try {
+                surroundFx = new android.media.audiofx.Virtualizer(0, session);
+                if (surroundFx.getStrengthSupported())
+                    surroundFx.setStrength((short) 1000);
+                surroundFx.setEnabled(true);
+                any = true;
+            } catch (Exception ignored) { surroundFx = null; }
+            // skip our EQ if the no-music voice EQ owns the session
+            if (vocalEq == null) {
+                try {
+                    surroundEq = new Equalizer(0, session);
+                    short bands = surroundEq.getNumberOfBands();
+                    short[] range = surroundEq.getBandLevelRange();
+                    for (short i = 0; i < bands; i++) {
+                        int freq = surroundEq.getCenterFreq(i) / 1000;
+                        short level;
+                        if (freq < 250)
+                            level = (short) Math.min(range[1], 450);
+                        else if (freq > 6000)
+                            level = (short) Math.min(range[1], 550);
+                        else level = -150;
+                        surroundEq.setBandLevel(i, level);
+                    }
+                    surroundEq.setEnabled(true);
+                    any = true;
+                } catch (Exception ignored) { surroundEq = null; }
+            }
+            return any;
+        } catch (Exception e) {
+            releaseSurroundFx();
+            return false;
+        }
+    }
+    void releaseSurroundFx() {
+        try { if (surroundFx != null) {
+            surroundFx.setEnabled(false); surroundFx.release(); } }
+        catch (Exception ignored) {}
+        surroundFx = null;
+        try { if (surroundEq != null) {
+            surroundEq.setEnabled(false); surroundEq.release(); } }
+        catch (Exception ignored) {}
+        surroundEq = null;
+    }
+    void toggleSurround() {
+        surroundOn = !surroundOn;
+        prefs.edit().putBoolean("surround_on", surroundOn).apply();
+        refreshToggleChips();
+        if (!surroundOn) {
+            releaseSurroundFx();
+            Toast.makeText(this, "الصوت المحيطي وقف، رجعنا الصوت العادي",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (nativeMp == null) {
+            Toast.makeText(this, "الصوت المحيطي هيشتغل أول ما الفيديو يبدأ، "
+                    + "وأحلى حاجة بالسماعات", Toast.LENGTH_LONG).show();
+        } else if (applySurround()) {
+            Toast.makeText(this, "صوت أوسع شغال، أحلى حاجة بالسماعات "
+                    + "(مش محيطي حقيقي من سماعة الموبايل)",
+                    Toast.LENGTH_LONG).show();
+        } else {
+            surroundOn = false;
+            prefs.edit().putBoolean("surround_on", false).apply();
+            refreshToggleChips();
+            Toast.makeText(this, "الصوت المحيطي ما نفعش في الفيديو ده",
+                    Toast.LENGTH_LONG).show();
+        }
     }
     void showPlayer(final Playlist p, final Video v) {
         final String offlinePath = pendingOfflinePath;
@@ -10636,7 +11099,9 @@ public class MainActivity extends Activity {
             saveCurrentPosition();
         }
         screen = 2; currentPlaylist = p; currentVideo = v;
-        focusOn = false;
+        focusOn = false; focusExitView = null; focusOrigLp = null;
+        surroundOn = prefs.getBoolean("surround_on", false);
+        releaseSurroundFx();
         prefs.edit().putLong("lastwatched_" + p.id, System.currentTimeMillis())
                 .putInt("last_playlist_id", p.id)
                 .putString("last_video_ytid", v.ytId).apply();
@@ -10805,23 +11270,84 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         siLp.gravity = Gravity.CENTER;
         videoBox.addView(seekIndicator, siLp);
-        // Audio-only panel: thumbnail + title over the video area.
+        // v8.7 nicer audio-only panel: dimmed cover, gold chip,
+        // title, animated equalizer bars. Same player underneath,
+        // centre transport + seek stay on top and working.
         FrameLayout ap = new FrameLayout(this);
         ap.setBackgroundColor(BG);
         ImageView apThumb = new ImageView(this);
         apThumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        apThumb.setAlpha(0.55f);
+        apThumb.setAlpha(0.38f);
         ap.addView(apThumb, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         loadThumb(apThumb, v.ytId);
-        TextView apLabel = tv("صوت بس", 20, GOLD, true);
-        apLabel.setGravity(Gravity.CENTER);
-        FrameLayout.LayoutParams apLp = new FrameLayout.LayoutParams(
+        View apScrim = new View(this);
+        GradientDrawable apGrad = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.argb(90, 10, 6, 3),
+                        Color.argb(215, 10, 6, 3)});
+        apScrim.setBackground(apGrad);
+        ap.addView(apScrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        TextView apChip = tv("🎧  صوت بس", 14, ON_GOLD, true);
+        apChip.setGravity(Gravity.CENTER);
+        apChip.setBackground(goldGradient(999));
+        apChip.setPadding(dp(16), dp(6), dp(16), dp(6));
+        apChip.setElevation(dp(6));
+        FrameLayout.LayoutParams apChipLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        apLp.gravity = Gravity.CENTER;
-        ap.addView(apLabel, apLp);
+        apChipLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        apChipLp.topMargin = dp(12);
+        ap.addView(apChip, apChipLp);
+        LinearLayout apCol = new LinearLayout(this);
+        apCol.setOrientation(LinearLayout.VERTICAL);
+        apCol.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        apCol.setGravity(Gravity.CENTER_HORIZONTAL);
+        apCol.setPadding(dp(20), 0, dp(20), 0);
+        TextView apTitle = centerTv(v.title, 16, Color.WHITE, true);
+        apTitle.setMaxLines(1);
+        apTitle.setEllipsize(TextUtils.TruncateAt.END);
+        apTitle.setShadowLayer(dp(3), 0, dp(1), Color.BLACK);
+        apCol.addView(apTitle);
+        TextView apSub = centerTv((channelName.isEmpty() ? p.title
+                : channelName) + " · " + fmtDur(v.durationSecs),
+                12.5f, Color.parseColor("#E8D9B8"), false);
+        apSub.setMaxLines(1);
+        apSub.setEllipsize(TextUtils.TruncateAt.END);
+        apSub.setPadding(0, dp(3), 0, dp(10));
+        apCol.addView(apSub);
+        LinearLayout bars = new LinearLayout(this);
+        bars.setOrientation(LinearLayout.HORIZONTAL);
+        bars.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        bars.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        int[] barH = {14, 24, 34, 20, 30, 38, 24, 34, 18, 28,
+                38, 22, 32, 16, 26, 36, 20, 30};
+        for (int bh : barH) {
+            View bar = new View(this);
+            bar.setBackground(goldGradient(999));
+            LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                    dp(4), dp(bh));
+            barLp.setMargins(dp(2), 0, dp(2), 0);
+            bar.setLayoutParams(barLp);
+            bar.setPivotY(dp(bh));
+            bars.addView(bar);
+        }
+        audioBarsBox = bars;
+        apCol.addView(bars, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)));
+        TextView apHint = centerTv("اسحب يمين وشمال للتقديم والتأخير",
+                11.5f, Color.parseColor("#CBB79A"), false);
+        apHint.setPadding(0, dp(8), 0, 0);
+        apCol.addView(apHint);
+        FrameLayout.LayoutParams apColLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        apColLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        apColLp.bottomMargin = dp(58);
+        ap.addView(apCol, apColLp);
         ap.setVisibility(View.GONE);
         audioPanel = ap;
         videoBox.addView(ap, new FrameLayout.LayoutParams(
@@ -10940,10 +11466,12 @@ public class MainActivity extends Activity {
         final View brightFill = new View(this);
         brightFill.setBackground(goldGradient(999));
         final float[] brightVal = {prefs.getFloat("video_brightness", 0.85f)};
+        brightLevel = brightVal[0];
         FrameLayout.LayoutParams bfLp = new FrameLayout.LayoutParams(dp(6),
                 Math.max(dp(10), (int) (dp(96) * brightVal[0])));
         bfLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
         brightFill.setLayoutParams(bfLp);
+        brightFillView = brightFill;
         brightTrack.addView(brightFill);
         LinearLayout.LayoutParams btLp = new LinearLayout.LayoutParams(dp(28), dp(96));
         btLp.topMargin = dp(7); btLp.bottomMargin = dp(7);
@@ -10954,7 +11482,7 @@ public class MainActivity extends Activity {
                     || event.getAction() == MotionEvent.ACTION_MOVE) {
                 float val = 1f - event.getY() / Math.max(1f, view.getHeight());
                 val = Math.max(0.15f, Math.min(1f, val));
-                brightVal[0] = val;
+                brightVal[0] = val; brightLevel = val;
                 prefs.edit().putFloat("video_brightness", val).apply();
                 FrameLayout.LayoutParams lp2 = new FrameLayout.LayoutParams(dp(6),
                         Math.max(dp(10), (int) (view.getHeight() * val)));
@@ -11106,6 +11634,24 @@ public class MainActivity extends Activity {
         nightDim.setClickable(false);
         videoBox.addView(nightDim, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // v8.7 focus exit chip (only visible in focus mode)
+        TextView focusExit = tv("✕  خروج من التركيز", 13, GOLD, true);
+        focusExit.setGravity(Gravity.CENTER);
+        focusExit.setBackground(rounded(Color.argb(150, 20, 11, 6),
+                Color.argb(180, 227, 185, 78), 1, 999));
+        focusExit.setPadding(dp(14), dp(7), dp(14), dp(7));
+        focusExit.setElevation(dp(9));
+        focusExit.setClickable(true); focusExit.setForeground(ripple());
+        focusExit.setContentDescription("خروج من وضع التركيز");
+        focusExit.setOnClickListener(view -> { if (focusOn) toggleFocus(); });
+        focusExit.setVisibility(View.GONE);
+        focusExitView = focusExit;
+        FrameLayout.LayoutParams feLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        feLp.gravity = Gravity.TOP | Gravity.END;
+        feLp.setMargins(dp(12), dp(12), dp(12), 0);
+        videoBox.addView(focusExit, feLp);
         col.addView(videoBox);
 
         // Content under the video.
@@ -11361,6 +11907,9 @@ public class MainActivity extends Activity {
         noMusicBtn = chipButton("من غير موسيقى");
         noMusicBtn.setOnClickListener(view -> toggleNoMusic(p, v));
         chipRow2.addView(noMusicBtn, rowLp(false));
+        surroundBtn = chipButton("صوت محيطي");
+        surroundBtn.setOnClickListener(view -> toggleSurround());
+        chipRow2.addView(surroundBtn, rowLp(false));
         bgPlayBtn = chipButton("تشغيل في الخلفية");
         bgPlayBtn.setOnClickListener(view -> {
             bgPlayOn = !bgPlayOn;
@@ -11691,25 +12240,143 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         playerActive = true;
         playPauseBtn.setOnClickListener(view -> togglePlayPause());
+        // v8.7 swipe gestures on the video, taps preserved:
+        // horizontal swipe = seek preview then jump on release,
+        // vertical swipe right half = volume, left half = brightness.
+        final float[] gDown = new float[2];
+        final int[] gMode = {0}; // 0 tap, 1 seek, 2 volume, 3 brightness
+        final float[] gStart = new float[2]; // volume frac, brightness
+        final int[] gSeekMs = {0};
         View.OnTouchListener tapHandler = (view, event) -> {
-            if (event.getAction() != MotionEvent.ACTION_UP) return true;
-            long now = System.currentTimeMillis();
-            float x = event.getX();
             int w = Math.max(videoBox.getWidth(), 1);
-            if (now - lastTapAt < 300) {
-                // Double tap: left third back, right third forward.
-                lastTapAt = 0;
-                if (pendingSingleTap != null) {
-                    mainHandler.removeCallbacks(pendingSingleTap);
-                    pendingSingleTap = null;
+            int h = Math.max(videoBox.getHeight(), 1);
+            if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                gDown[0] = event.getX(); gDown[1] = event.getY();
+                gMode[0] = 0; gSeekMs[0] = 0;
+                return true;
+            }
+            if (event.getAction() == MotionEvent.ACTION_MOVE) {
+                float dx = event.getX() - gDown[0];
+                float dy = event.getY() - gDown[1];
+                if (gMode[0] == 0
+                        && Math.max(Math.abs(dx), Math.abs(dy)) > dp(24)) {
+                    if (pendingSingleTap != null) {
+                        mainHandler.removeCallbacks(pendingSingleTap);
+                        pendingSingleTap = null;
+                    }
+                    lastTapAt = 0;
+                    if (Math.abs(dx) > Math.abs(dy)) {
+                        gMode[0] = 1;
+                    } else if (gDown[0] > w / 2f) {
+                        gMode[0] = 2;
+                        try {
+                            android.media.AudioManager am =
+                                    (android.media.AudioManager)
+                                    getSystemService(Context.AUDIO_SERVICE);
+                            int max = am.getStreamMaxVolume(
+                                    android.media.AudioManager.STREAM_MUSIC);
+                            gStart[0] = max <= 0 ? 0.5f
+                                    : am.getStreamVolume(
+                                            android.media.AudioManager
+                                                    .STREAM_MUSIC)
+                                            / (float) max;
+                        } catch (Exception ignored) { gStart[0] = 0.5f; }
+                    } else {
+                        gMode[0] = 3;
+                        gStart[1] = brightLevel;
+                    }
                 }
-                if (x < w / 3f) seekBy(-10000);
-                else if (x > w * 2f / 3f) seekBy(10000);
-                else togglePlayPause();
-            } else {
-                lastTapAt = now;
-                pendingSingleTap = () -> { pendingSingleTap = null; if (focusOn) toggleFocus(); else toggleControlsOverlay(); };
-                mainHandler.postDelayed(pendingSingleTap, 300);
+                if (gMode[0] == 1) {
+                    int delta = (int) (dx / w * 90000);
+                    delta = Math.max(-120000, Math.min(120000, delta));
+                    gSeekMs[0] = delta;
+                    int target = Math.max(0, currentPosMs() + delta);
+                    if (seekIndicator != null) {
+                        seekIndicator.setText((delta >= 0 ? "⏩ +" : "⏪ ")
+                                + (delta / 1000) + " ث · "
+                                + fmtDur(target / 1000));
+                        seekIndicator.setVisibility(View.VISIBLE);
+                    }
+                } else if (gMode[0] == 2) {
+                    float frac = Math.max(0f, Math.min(1f,
+                            gStart[0] - dy / h));
+                    try {
+                        android.media.AudioManager am =
+                                (android.media.AudioManager)
+                                getSystemService(Context.AUDIO_SERVICE);
+                        int max = am.getStreamMaxVolume(
+                                android.media.AudioManager.STREAM_MUSIC);
+                        am.setStreamVolume(
+                                android.media.AudioManager.STREAM_MUSIC,
+                                Math.round(frac * max), 0);
+                    } catch (Exception ignored) {}
+                    if (seekIndicator != null) {
+                        seekIndicator.setText("🔊 الصوت "
+                                + Math.round(frac * 100) + "%");
+                        seekIndicator.setVisibility(View.VISIBLE);
+                    }
+                } else if (gMode[0] == 3) {
+                    float val = Math.max(0.15f, Math.min(1f,
+                            gStart[1] - dy / h));
+                    brightLevel = val;
+                    prefs.edit().putFloat("video_brightness", val).apply();
+                    if (nightDim != null) {
+                        nightDim.setAlpha((1f - val) * 0.8f);
+                        nightDim.setVisibility(val < 0.98f || nightOn
+                                ? View.VISIBLE : View.GONE);
+                    }
+                    if (brightFillView != null) {
+                        FrameLayout.LayoutParams lp2 =
+                                new FrameLayout.LayoutParams(dp(6),
+                                        Math.max(dp(10),
+                                                (int) (dp(96) * val)));
+                        lp2.gravity = Gravity.BOTTOM
+                                | Gravity.CENTER_HORIZONTAL;
+                        brightFillView.setLayoutParams(lp2);
+                    }
+                    if (seekIndicator != null) {
+                        seekIndicator.setText("☀ الإضاءة "
+                                + Math.round(val * 100) + "%");
+                        seekIndicator.setVisibility(View.VISIBLE);
+                    }
+                }
+                return true;
+            }
+            if (event.getAction() == MotionEvent.ACTION_UP
+                    || event.getAction() == MotionEvent.ACTION_CANCEL) {
+                if (gMode[0] != 0) {
+                    if (gMode[0] == 1
+                            && event.getAction() == MotionEvent.ACTION_UP
+                            && Math.abs(gSeekMs[0]) >= 1000) {
+                        seekBy(gSeekMs[0]);
+                    } else if (seekIndicator != null) {
+                        mainHandler.postDelayed(() -> {
+                            if (seekIndicator != null)
+                                seekIndicator.setVisibility(View.GONE);
+                        }, 600);
+                    }
+                    gMode[0] = 0;
+                    return true;
+                }
+                if (event.getAction() != MotionEvent.ACTION_UP) return true;
+                long now = System.currentTimeMillis();
+                float x = event.getX();
+                if (now - lastTapAt < 300) {
+                    // Double tap: left third back, right third forward.
+                    lastTapAt = 0;
+                    if (pendingSingleTap != null) {
+                        mainHandler.removeCallbacks(pendingSingleTap);
+                        pendingSingleTap = null;
+                    }
+                    if (x < w / 3f) seekBy(-10000);
+                    else if (x > w * 2f / 3f) seekBy(10000);
+                    else togglePlayPause();
+                } else {
+                    lastTapAt = now;
+                    pendingSingleTap = () -> { pendingSingleTap = null; if (focusOn) toggleFocus(); else toggleControlsOverlay(); };
+                    mainHandler.postDelayed(pendingSingleTap, 300);
+                }
+                return true;
             }
             return true;
         };
@@ -11774,6 +12441,7 @@ public class MainActivity extends Activity {
                 }
             }
             applySpeed();
+            if (surroundOn) applySurround();
             try { mp.setLooping(loopOn); } catch (Exception ignored) {}
             spinner.setVisibility(View.GONE);
             status.setVisibility(View.GONE);
@@ -12050,7 +12718,10 @@ public class MainActivity extends Activity {
                 timeLabel.setText(fmtDur(target / 1000) + " / " + fmtDur(dur / 1000));
             }
             if (noMusicOn && vocalPlayer != null) startVocalPlayer(target);
-            showSeekIndicator(deltaMs < 0 ? "\u21BA  10 ثواني" : "10 ثواني  \u21BB");
+            int secs = Math.max(1, Math.abs(deltaMs) / 1000);
+            showSeekIndicator(deltaMs < 0
+                    ? "\u21BA  " + secs + " ثانية"
+                    : secs + " ثانية  \u21BB");
         } catch (Exception ignored) {}
     }
     void showSeekIndicator(String text) {
@@ -13567,7 +14238,7 @@ public class MainActivity extends Activity {
             row.addView(sp);
         }
         col.addView(gridWrap);
-        TextView ver = tv("مهام يوتيوب · نسخة 8.6", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(8), 0, dp(6));
         col.addView(ver);
@@ -13598,6 +14269,11 @@ public class MainActivity extends Activity {
         refreshToggleChips();
         if (audioPanel != null) {
             audioPanel.setVisibility(audioOnlyOn ? View.VISIBLE : View.GONE);
+        }
+        if (audioOnlyOn) startAudioBars();
+        else if (audioBarsTick != null) {
+            mainHandler.removeCallbacks(audioBarsTick);
+            audioBarsTick = null;
         }
         // Sound must stay audible: restore full volume unless the
         // no-music decode path is proven audible (it owns sound then).
@@ -13631,6 +14307,30 @@ public class MainActivity extends Activity {
                 ? "صوت بس شغال من نفس الحتة"
                 : "رجعنا للفيديو من نفس الحتة",
                 Toast.LENGTH_SHORT).show();
+    }
+    // v8.7 animated equalizer bars on the audio-only panel
+    void startAudioBars() {
+        if (audioBarsTick != null)
+            mainHandler.removeCallbacks(audioBarsTick);
+        audioBarsTick = new Runnable() {
+            @Override public void run() {
+                if (!audioOnlyOn || !playerActive || audioBarsBox == null)
+                    return;
+                boolean playing = isCurrentlyPlaying();
+                long t = System.currentTimeMillis();
+                for (int i = 0; i < audioBarsBox.getChildCount(); i++) {
+                    View bar = audioBarsBox.getChildAt(i);
+                    float k = playing
+                            ? 0.35f + 0.65f * (float) Math.abs(
+                                    Math.sin(t / 280.0 + i * 0.9))
+                            : 0.35f;
+                    bar.setScaleY(k);
+                    bar.setAlpha(playing ? 1f : 0.55f);
+                }
+                mainHandler.postDelayed(this, 130);
+            }
+        };
+        mainHandler.post(audioBarsTick);
     }
     void stopAudioPlayer() {
         audioGen++; // invalidate every callback of the old player
@@ -13744,6 +14444,12 @@ public class MainActivity extends Activity {
         vocalWatchdogGen++;
         stopVocalPlayer();
         releaseVocalEq();
+        releaseSurroundFx();
+        if (audioBarsTick != null) {
+            mainHandler.removeCallbacks(audioBarsTick);
+            audioBarsTick = null;
+        }
+        focusOn = false;
         nativeMp = null;
         if (videoView != null) {
             try { videoView.stopPlayback(); } catch (Exception ignored) {}
@@ -15220,7 +15926,7 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         heroTexts.setPadding(dp(14), 0, 0, 0);
         heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
-        heroTexts.addView(tv("مهام يوتيوب · نسخة 8.6", 13, MUTED, false));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 8.7", 13, MUTED, false));
         hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
