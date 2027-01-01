@@ -532,7 +532,7 @@ public class MainActivity extends Activity {
         loading.setGravity(Gravity.CENTER);
         loading.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         col.addView(loading);
-        TextView ver = tv("نسخة 7.0", 13, GOLD, true);
+        TextView ver = tv("نسخة 7.1", 13, GOLD, true);
         ver.setGravity(Gravity.CENTER);
         ver.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         ver.setPadding(0, dp(34), 0, 0);
@@ -1321,17 +1321,17 @@ public class MainActivity extends Activity {
     }
 
     // ---------- smart watch plan ----------
-    LinearLayout smartPlanCard() {
+    LinearLayout smartPlanCard(boolean onHome) {
         final int minutes = prefs.getInt("smart_minutes", 20);
         final int skip = prefs.getInt("smart_skip", 0);
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         card.setBackground(rounded(CARD_NEXT, BORDER, 1, 24));
-        card.setPadding(dp(18), dp(16), dp(18), dp(16));
+        card.setPadding(dp(18), dp(onHome ? 12 : 16), dp(18), dp(onHome ? 12 : 16));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(18); card.setLayoutParams(lp);
+        lp.bottomMargin = dp(onHome ? 14 : 18); card.setLayoutParams(lp);
         card.addView(cardHeader("compass","خطة مشاهدة ذكية","اختار وقتك وهنقترح لك فيديو"));
         TextView q = tv("عندك وقت قد إيه؟", 16, TEXT, true);
         q.setPadding(0, dp(6), 0, dp(10));
@@ -1345,7 +1345,7 @@ public class MainActivity extends Activity {
             Button b = chipButton((minutes == m ? "\u2713 " : "") + m + " دقيقة");
             b.setOnClickListener(v -> {
                 prefs.edit().putInt("smart_minutes", m).putInt("smart_skip", 0).apply();
-                showPlaylists();
+                if (onHome) showHome(); else showPlaylists();
             });
             chips.addView(b, rowLp(i == 0));
         }
@@ -1387,11 +1387,11 @@ public class MainActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(14), 0, dp(12));
+        row.setPadding(0, dp(onHome ? 10 : 14), 0, dp(onHome ? 8 : 12));
         ImageView thumb = new ImageView(this);
         thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
         loadThumb(thumb, v.ytId);
-        LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(dp(130), dp(76));
+        LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(dp(onHome ? 104 : 130), dp(onHome ? 62 : 76));
         thLp.setMarginEnd(dp(12));
         row.addView(thumb, thLp);
         LinearLayout texts = new LinearLayout(this);
@@ -1419,7 +1419,7 @@ public class MainActivity extends Activity {
         Button other = chipButton("غيره");
         other.setOnClickListener(view -> {
             prefs.edit().putInt("smart_skip", skip + 1).apply();
-            showPlaylists();
+            if (onHome) showHome(); else showPlaylists();
         });
         LinearLayout.LayoutParams oLp = new LinearLayout.LayoutParams(0, dp(50), 1f);
         oLp.setMarginStart(dp(10));
@@ -2547,7 +2547,7 @@ public class MainActivity extends Activity {
             empty.setPadding(0, dp(40), 0, dp(40));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 7.0", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.1", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -2620,8 +2620,8 @@ public class MainActivity extends Activity {
             nameRow.setOrientation(LinearLayout.HORIZONTAL);
             nameRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
             nameRow.setGravity(Gravity.CENTER_VERTICAL);
-            TextView name = tv(shortPlaylistName(p.title), 15.5f, TEXT, true);
-            name.setMaxLines(1); name.setEllipsize(TextUtils.TruncateAt.END);
+            TextView name = tv(p.title, 15f, TEXT, true);
+            name.setMaxLines(2);
             nameRow.addView(name, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             TextView cnt = tv(d + " / " + t, 13, MUTED, false);
@@ -2757,7 +2757,7 @@ public class MainActivity extends Activity {
         col.addView(achievementsCard());
         col.addView(summary);
         col.addView(monthlyReportCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 7.0", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.1", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 3));
     }
@@ -3169,7 +3169,7 @@ public class MainActivity extends Activity {
         col.addView(sectionTitleRow("sparkle", "الدعم وعن التطبيق"));
         LinearLayout aboutCard = designedCard();
         aboutCard.addView(cardHeader("list","عن التطبيق",
-                "مهام يوتيوب · نسخة 7.0"));
+                "مهام يوتيوب · نسخة 7.1"));
         aboutCard.addView(statRow("list","قوائمك", playlists.size() + " قائمة"));
         aboutCard.addView(divider());
         aboutCard.addView(statRow("play","فيديوهاتك", total + " فيديو"));
@@ -3267,9 +3267,8 @@ public class MainActivity extends Activity {
             });
             col.addView(card);
         }
-        col.addView(smartPlanCard());
         col.addView(nearlyFinishedCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 7.0", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.1", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
@@ -3360,6 +3359,9 @@ public class MainActivity extends Activity {
         });
         greet.addView(searchBtn);
         col.addView(greet);
+
+        // v7.1: smart plan prominent at top of home
+        col.addView(smartPlanCard(true));
 
         // تقدمك الكلي card
         LinearLayout prog = new LinearLayout(this);
@@ -3527,9 +3529,8 @@ public class MainActivity extends Activity {
                     .show();
         });
         filterPanel.addView(sortBtn);
-        boolean filtersActive = searchType != 0 || searchDur != 0 || searchState != 0;
-        filterPanel.setVisibility(homeFiltersOpen || filtersActive
-                ? View.VISIBLE : View.GONE);
+        // v7.1: collapsed by default; only the filter button opens it
+        filterPanel.setVisibility(homeFiltersOpen ? View.VISIBLE : View.GONE);
         col.addView(filterPanel);
 
         // section header
@@ -4012,7 +4013,7 @@ public class MainActivity extends Activity {
         }
         col.addView(quick);
 
-        TextView verHome = tv("نسخة 7.0", 12, MUTED, false);
+        TextView verHome = tv("نسخة 7.1", 12, MUTED, false);
         verHome.setGravity(Gravity.CENTER);
         verHome.setPadding(0, dp(6), 0, dp(6));
         col.addView(verHome);
@@ -4296,7 +4297,7 @@ public class MainActivity extends Activity {
         };
         refresh[0].run();
 
-        TextView verPl = tv("مهام يوتيوب · نسخة 7.0", 12, MUTED, false);
+        TextView verPl = tv("مهام يوتيوب · نسخة 7.1", 12, MUTED, false);
         verPl.setGravity(Gravity.CENTER);
         verPl.setPadding(0, dp(6), 0, dp(6));
         col.addView(verPl);
@@ -8553,7 +8554,7 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         heroTexts.setPadding(dp(14), 0, 0, 0);
         heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
-        heroTexts.addView(tv("مهام يوتيوب · نسخة 7.0", 13, MUTED, false));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 7.1", 13, MUTED, false));
         hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
