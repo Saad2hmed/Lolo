@@ -1,0 +1,4865 @@
+package com.saad.mahamyoutube;
+
+import android.app.Activity;
+import android.app.PictureInPictureParams;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.media.PlaybackParams;
+import android.util.Rational;
+import android.view.MotionEvent;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.util.LruCache;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.os.PowerManager;
+import android.os.Build;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.webkit.CookieManager;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.EditText;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.HorizontalScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+import android.widget.SeekBar;
+import android.widget.VideoView;
+import android.media.MediaPlayer;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
+import android.media.MediaCodec;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.media.audiofx.Equalizer;
+import java.nio.ByteBuffer;
+import java.io.OutputStream;
+import java.security.MessageDigest;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Set;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class MainActivity extends Activity {
+    static final int BG = Color.parseColor("#140B06");
+    static final int CARD = Color.parseColor("#2A1A10");
+    static final int CARD_NEXT = Color.parseColor("#3A2517");
+    static final int GOLD = Color.parseColor("#E3B94E");
+    static final int TEXT = Color.parseColor("#F5E9D5");
+    static final int MUTED = Color.parseColor("#CBB79A");
+    static final int BORDER = Color.parseColor("#5A3D22");
+
+    static class Video {
+        int position; String ytId; String title; int durationSecs; boolean doneDefault;
+    }
+    static class Playlist {
+        int id; String title; String ytId; List<Video> videos = new ArrayList<>();
+    }
+
+    static final String CHROME_UA = "Mozilla/5.0 (Linux; Android 13; Redmi 10C) "
+            + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.43 Mobile Safari/537.36";
+
+    final List<Playlist> playlists = new ArrayList<>();
+    SharedPreferences prefs;
+    int screen = 0; // 0 home, 1 playlist, 2 player
+    Playlist currentPlaylist;
+    Video currentVideo;
+    WebView webView;
+    FrameLayout rootFrame;
+    View customView;
+    WebChromeClient.CustomViewCallback customCallback;
+    int scrollYPlaylist = 0;
+    ScrollView playlistScroll;
+    int filter = 0; // 0 الكل, 1 لسه, 2 خلصت
+    VideoView videoView;
+    SeekBar seekBar;
+    TextView timeLabel;
+    Button playPauseBtn;
+    boolean playerActive = false;
+    boolean seekTracking = false;
+    String trackingPlaybackUrl;
+    String trackingWatchtimeUrl;
+    List<String> streamCandidates = new ArrayList<>();
+    int streamCandidateIdx = 0;
+    String audioOnlyUrl;
+    // v3.1: lightest audio for background (itag 139 ~48kbps first),
+    // plus the HLS audio-rendition playlist URL. The first successful
+    // extraction client (IOS_PRODUCER) often has NO adaptiveFormats,
+    // so audioOnlyUrl stayed null and background playback fell back
+    // to the full muxed VIDEO stream -> lag/stutter in background.
+    String audioOnlyUrlLow;
+    String hlsAudioUrl;
+    Button qualityBtn;
+    Button summaryBtn;
+    List<Integer> availableQualities = new ArrayList<>();
+    Map<Integer, String> qualityUrls = new LinkedHashMap<>();
+    int currentQuality = 0;
+    int resumePosMs = 0;
+    // v2.5 resume verification: while a resume seek is pending and
+    // not yet verified in actual playback position, position saves
+    // must NOT overwrite the saved place with the near-zero position
+    // the player reports before the HLS seek lands (root cause of
+    // "starts from the beginning": the 1s progress tick deleted the
+    // saved position before the seek applied).
+    int pendingResumeMs = 0;
+    String pendingResumeVideoId = "";
+    // v2.6 exact resume: playback stays paused until the seek lands
+    // within ~1s of the saved place, so buffering/keyframe jumps
+    // cannot carry it ahead of where Saad stopped.
+    boolean pendingResumeAutoplay = false;
+    int pendingResumeAttempt = 0;
+    // Exact seek state for audio-only mode (shared saved position).
+    int audioSeekTargetMs = 0;
+    boolean audioSeekAutoplay = false;
+    int audioSeekAttempts = 0;
+    String lastExtractError = "";
+    MediaPlayer nativeMp;
+    // YouTube-style player controls (v2.1)
+    FrameLayout videoBox;
+    LinearLayout playerCol;
+    View playerTopBar;
+    View playerContentScroll;
+    boolean resumeFromSaved = false;
+    long lastPosSavedAt = 0;
+    // v3.7: only an explicit user seek to the start may clear a
+    // saved place from the near-zero branch of saveCurrentPosition.
+    boolean userSeekedToStart = false;
+    LinearLayout controlsRow;
+    TextView seekIndicator;
+    TextView captionLabel;
+    Button speedBtn;
+    Button captionsBtn;
+    Button loopBtn;
+    float playbackSpeed = 1f;
+    boolean loopOn = false;
+    boolean captionsOn = false;
+    boolean captionsLoading = false;
+    List<long[]> captionTimes = new ArrayList<>();
+    List<String> captionTexts = new ArrayList<>();
+    boolean isFullscreen = false;
+    boolean inPip = false;
+    View controlsOverlay;
+    boolean controlsVisible = true;
+    Runnable hideControlsRunnable;
+    ViewGroup.LayoutParams videoBoxOrigLp;
+    ViewGroup.LayoutParams controlsOrigLp;
+    long lastTapAt = 0;
+    Runnable pendingSingleTap;
+    boolean noMusicOn = false;
+    Button noMusicBtn;
+    // v2.4: channel, background playback, audio-only
+    String channelName = "";
+    String channelId = "";
+    String channelAvatarUrl = "";
+    String channelUrl = "";
+    TextView channelNameLabel;
+    ImageView channelAvatarView;
+    TextView channelAvatarInitial;
+    boolean bgPlayOn = true;
+    Button bgPlayBtn;
+    boolean bgHandoff = false;
+    boolean suppressBgOnce = false;
+    boolean audioOnlyOn = false;
+    Button audioOnlyBtn;
+    MediaPlayer audioMp;
+    boolean audioPrepared = false;
+    int audioGen = 0; // v2.8: ignore stale callbacks from released players
+    int switchGen = 0; // v2.9: watchdog generation for audio/video toggles
+    View audioPanel;
+    VocalFilterPlayer vocalPlayer;
+    boolean vocalDecodeActive = false; // v3.0: decode path owns sound
+    Equalizer vocalEq;
+    boolean userPaused = false;
+    int vocalWatchdogGen = 0;
+    long lastWatchtimeSent = 0;
+    final ExecutorService netPool = Executors.newCachedThreadPool();
+    // Session cache of resolved streams so reopening a video starts
+    // instantly instead of re-running extraction.
+    static class CachedStream {
+        List<String> candidates; String audio; String audioLow; String hlsAudio;
+        String pb; String wt; long at;
+        Map<Integer, String> qualities;
+        String author; String channelId;
+    }
+    // Tiny localhost server that serves cleaned single-variant HLS
+    // master manifests (see hlsQualityManifests). YouTube's variant
+    // playlists are VIDEO-ONLY: the audio lives in a separate
+    // EXT-X-MEDIA rendition referenced by AUDIO="234" in the master.
+    // Handing VideoView a bare variant URL (v1.6-v1.8) plays silent.
+    static ServerSocket manifestServer;
+    static int manifestPort = 0;
+    static int manifestSeq = 0;
+    static final Map<String, byte[]> manifestStore =
+            Collections.synchronizedMap(new HashMap<String, byte[]>());
+    final Map<String, CachedStream> streamCache = new HashMap<>();
+
+    final LruCache<String, Bitmap> thumbCache = new LruCache<>(8 * 1024 * 1024);
+    final ExecutorService thumbPool = Executors.newFixedThreadPool(4);
+    final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        // Never let an unexpected player/extraction error kill the app:
+        // return to the current playlist (or home) with a toast instead.
+        final Thread.UncaughtExceptionHandler prev =
+                Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, err) -> {
+            try {
+                mainHandler.post(() -> {
+                    try {
+                        Toast.makeText(this, "حصلت مشكلة في المشغل، رجعناك للقائمة",
+                                Toast.LENGTH_LONG).show();
+                        if (currentPlaylist != null) showPlaylist(currentPlaylist);
+                        else showHome();
+                    } catch (Exception ignored) {}
+                });
+            } catch (Exception ignored) {
+                if (prev != null) prev.uncaughtException(thread, err);
+            }
+        });
+        prefs = getSharedPreferences("done", MODE_PRIVATE);
+        loadData();
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
+        rootFrame = new FrameLayout(this);
+        rootFrame.setBackgroundColor(BG);
+        setContentView(rootFrame);
+        showHome();
+    }
+
+    void loadData() {
+        try {
+            InputStream in = getAssets().open("data.json");
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192]; int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            in.close();
+            JSONArray arr = new JSONArray(out.toString("UTF-8"));
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject p = arr.getJSONObject(i);
+                Playlist pl = new Playlist();
+                pl.id = p.getInt("id"); pl.title = p.getString("title"); pl.ytId = p.optString("ytId");
+                JSONArray vs = p.getJSONArray("videos");
+                for (int j = 0; j < vs.length(); j++) {
+                    JSONObject v = vs.getJSONObject(j);
+                    Video vid = new Video();
+                    vid.position = v.getInt("position");
+                    vid.ytId = v.getString("ytVideoId");
+                    vid.title = v.getString("title");
+                    vid.durationSecs = v.optInt("durationSecs");
+                    vid.doneDefault = v.optBoolean("done");
+                    pl.videos.add(vid);
+                }
+                playlists.add(pl);
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "حصلت مشكلة في تحميل القوائم", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    boolean isDone(Playlist p, Video v) {
+        return prefs.getBoolean(p.id + "_" + v.position, v.doneDefault);
+    }
+    void setDone(Playlist p, Video v, boolean done) {
+        // v3.7: done videos keep their saved place too; only a
+        // real finish (completion / near-end) clears it.
+        prefs.edit().putBoolean(p.id + "_" + v.position, done).apply();
+    }
+    // Resume position per video (v2.3): persisted across restarts.
+    void saveCurrentPosition() {
+        try {
+            if (!playerActive || currentVideo == null) return;
+            int pos = currentPosMs();
+            // Never overwrite a saved place while its resume seek is
+            // still pending: the player reports ~0 until HLS seek
+            // lands, and saving that deleted the saved position.
+            // (Done videos also keep their place; only marking done
+            // or truly finishing clears it.)
+            if (pendingResumeMs > 0
+                    && currentVideo.ytId.equals(pendingResumeVideoId)
+                    && Math.abs(pos - pendingResumeMs) > 1000) {
+                return;
+            }
+            int dur = currentDurMs();
+            if (pos < 5000) {
+                // v3.7 regression fix: a near-zero report (player
+                // not prepared yet, stream candidate retry, PiP /
+                // background handoff races in 3.2-3.6) must NEVER
+                // delete an existing saved place. Only an explicit
+                // user seek to the start clears it.
+                int existing = prefs.getInt(
+                        "pos_" + currentVideo.ytId, 0);
+                if (existing >= 5000 && !userSeekedToStart) return;
+                prefs.edit().remove("pos_" + currentVideo.ytId).commit();
+            } else if (dur > 0 && pos >= dur - 10000) {
+                prefs.edit().remove("pos_" + currentVideo.ytId).commit();
+            } else {
+                // commit(), not apply(): leaving the app must not lose it.
+                prefs.edit().putInt("pos_" + currentVideo.ytId, pos).commit();
+            }
+        } catch (Exception ignored) {}
+    }
+    int currentPosMs() {
+        try {
+            if (audioOnlyOn && audioMp != null && audioPrepared) {
+                return audioMp.getCurrentPosition();
+            }
+            if (videoView != null) return videoView.getCurrentPosition();
+        } catch (Exception ignored) {}
+        return 0;
+    }
+    int currentDurMs() {
+        try {
+            if (audioOnlyOn && audioMp != null && audioPrepared) {
+                return audioMp.getDuration();
+            }
+            if (videoView != null) return videoView.getDuration();
+        } catch (Exception ignored) {}
+        return 0;
+    }
+    boolean isCurrentlyPlaying() {
+        try {
+            if (audioOnlyOn && audioMp != null && audioPrepared) {
+                return audioMp.isPlaying();
+            }
+            return videoView != null && videoView.isPlaying();
+        } catch (Exception e) { return false; }
+    }
+    int doneCount(Playlist p) {
+        int c = 0; for (Video v : p.videos) if (isDone(p, v)) c++; return c;
+    }
+    Video nextVideo(Playlist p) {
+        for (Video v : p.videos) if (!isDone(p, v)) return v;
+        return null;
+    }
+    String fmtDur(int secs) {
+        int h = secs / 3600, m = (secs % 3600) / 60, s = secs % 60;
+        if (h > 0) return String.format(Locale.US, "%d:%02d:%02d", h, m, s);
+        return String.format(Locale.US, "%d:%02d", m, s);
+    }
+    String fmtRemain(long secs) {
+        long h = secs / 3600, m = (secs % 3600) / 60;
+        if (h > 0) return h + " س " + m + " د";
+        return Math.max(m, 1) + " د";
+    }
+    int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
+
+    GradientDrawable rounded(int fill, int strokeColor, int strokeDp, int radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill); g.setCornerRadius(dp(radiusDp));
+        if (strokeDp > 0) g.setStroke(dp(strokeDp), strokeColor);
+        return g;
+    }
+
+    android.graphics.drawable.Drawable gradientHero() {
+        GradientDrawable g = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.parseColor("#6B4218"), Color.parseColor("#3A2412"), Color.parseColor("#1C1008")});
+        g.setCornerRadius(dp(24));
+        g.setStroke(dp(2), GOLD);
+        return g;
+    }
+    android.graphics.drawable.Drawable ripple() {
+        return new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(Color.parseColor("#33C9A24A")),
+                null, rounded(Color.WHITE, Color.WHITE, 0, 20));
+    }
+    TextView tv(String text, float size, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(text); t.setTextSize(size); t.setTextColor(color);
+        t.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        t.setLineSpacing(0, 1.15f);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+    LinearLayout column() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        l.setBackgroundColor(BG);
+        l.setPadding(dp(16), dp(16), dp(16), dp(24));
+        return l;
+    }
+    ScrollView scroll(LinearLayout content) {
+        ScrollView s = new ScrollView(this);
+        s.setBackgroundColor(BG);
+        s.addView(content);
+        return s;
+    }
+    void setScreen(View v) {
+        saveCurrentPosition();
+        stopNativePlayer();
+        destroyWebView();
+        rootFrame.removeAllViews();
+        rootFrame.addView(v, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+    void copyText(String text) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("youtube", text));
+        Toast.makeText(this, "اتنسخ اللينك", Toast.LENGTH_SHORT).show();
+    }
+
+    // ---------- progress ring ----------
+    class RingView extends View {
+        int percent;
+        RingView(int percent) { super(MainActivity.this); this.percent = percent; }
+        @Override protected void onDraw(Canvas c) {
+            super.onDraw(c);
+            float stroke = dp(6);
+            RectF rect = new RectF(stroke, stroke, getWidth() - stroke, getHeight() - stroke);
+            Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
+            track.setStyle(Paint.Style.STROKE); track.setStrokeWidth(stroke);
+            track.setColor(BORDER);
+            c.drawArc(rect, 0, 360, false, track);
+            Paint arc = new Paint(Paint.ANTI_ALIAS_FLAG);
+            arc.setStyle(Paint.Style.STROKE); arc.setStrokeWidth(stroke);
+            arc.setStrokeCap(Paint.Cap.ROUND); arc.setColor(GOLD);
+            c.drawArc(rect, -90, 360f * percent / 100f, false, arc);
+            Paint txt = new Paint(Paint.ANTI_ALIAS_FLAG);
+            txt.setColor(TEXT); txt.setTextSize(dp(17));
+            txt.setTypeface(Typeface.DEFAULT_BOLD);
+            txt.setTextAlign(Paint.Align.CENTER);
+            String s = percent + "%";
+            c.drawText(s, getWidth() / 2f,
+                    getHeight() / 2f - (txt.descent() + txt.ascent()) / 2f, txt);
+        }
+    }
+
+    // ---------- thumbnails ----------
+    void loadThumb(final ImageView iv, final String ytId) {
+        iv.setTag(ytId);
+        Bitmap cached = thumbCache.get(ytId);
+        if (cached != null) { iv.setImageBitmap(cached); return; }
+        iv.setImageDrawable(rounded(BORDER, BORDER, 0, 10));
+        thumbPool.execute(() -> {
+            Bitmap bmp = null;
+            try {
+                File dir = new File(getCacheDir(), "thumbs");
+                if (!dir.exists()) dir.mkdirs();
+                File f = new File(dir, ytId + ".jpg");
+                if (f.exists() && f.length() > 0) {
+                    bmp = BitmapFactory.decodeStream(new FileInputStream(f));
+                }
+                if (bmp == null) {
+                    HttpURLConnection conn = (HttpURLConnection) new URL(
+                            "https://i.ytimg.com/vi/" + ytId + "/hqdefault.jpg").openConnection();
+                    conn.setConnectTimeout(8000); conn.setReadTimeout(8000);
+                    InputStream in = conn.getInputStream();
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    byte[] buf = new byte[8192]; int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    in.close(); conn.disconnect();
+                    byte[] bytes = out.toByteArray();
+                    FileOutputStream fos = new FileOutputStream(f);
+                    fos.write(bytes); fos.close();
+                    bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                }
+            } catch (Exception ignored) {}
+            if (bmp != null) {
+                thumbCache.put(ytId, bmp);
+                final Bitmap result = bmp;
+                mainHandler.post(() -> {
+                    if (ytId.equals(iv.getTag())) iv.setImageBitmap(result);
+                });
+            }
+        });
+    }
+
+
+    // ---------- v5.1 bold redesign: bottom nav + continue + search + settings ----------
+    View withBottomNav(View content, int active) {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        root.setBackgroundColor(BG);
+        root.addView(content, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        nav.setBackground(rounded(CARD, BORDER, 1, 0));
+        nav.setPadding(dp(8), dp(8), dp(8), dp(10));
+        nav.setElevation(dp(10));
+        String[] icons = {"\u25A6", "\u25B6", "\u2699"};
+        String[] labels = {"قوائمي", "أكمل المشاهدة", "الإعدادات"};
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            item.setPadding(dp(6), dp(6), dp(6), dp(6));
+            if (active == i) item.setBackground(rounded(Color.parseColor("#4A2E14"), GOLD, 1, 16));
+            TextView ic = tv(icons[i], 22, active == i ? GOLD : MUTED, true);
+            ic.setGravity(Gravity.CENTER);
+            item.addView(ic);
+            TextView lb = tv(labels[i], 13, active == i ? GOLD : MUTED, active == i);
+            lb.setGravity(Gravity.CENTER);
+            item.addView(lb);
+            item.setOnClickListener(v -> {
+                if (idx == 0) showHome();
+                else if (idx == 1) showContinue();
+                else showSettings();
+            });
+            nav.addView(item, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        root.addView(nav, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return root;
+    }
+
+    LinearLayout heroHeader(String title, String subtitle, int percent) {
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.HORIZONTAL);
+        hero.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        hero.setGravity(Gravity.CENTER_VERTICAL);
+        hero.setBackground(gradientHero());
+        hero.setElevation(dp(8));
+        hero.setPadding(dp(20), dp(20), dp(20), dp(20));
+        RingView ring = new RingView(percent);
+        hero.addView(ring, new LinearLayout.LayoutParams(dp(92), dp(92)));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        texts.setPadding(dp(16), 0, 0, 0);
+        texts.addView(tv(title, 32, GOLD, true));
+        TextView sub = tv(subtitle, 15, MUTED, false);
+        sub.setPadding(0, dp(6), 0, 0);
+        texts.addView(sub);
+        hero.addView(texts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(18);
+        hero.setLayoutParams(lp);
+        return hero;
+    }
+
+    void showContinue() {
+        screen = 0; currentPlaylist = null; currentVideo = null;
+        LinearLayout col = column();
+        col.setPadding(dp(18), dp(20), dp(18), dp(28));
+        int total = 0, done = 0;
+        for (Playlist p : playlists) { total += p.videos.size(); done += doneCount(p); }
+        col.addView(heroHeader("أكمل المشاهدة",
+                "ارجع لأي فيديو وقفت عنده وكمل من نفس الحتة",
+                total == 0 ? 0 : done * 100 / total));
+        boolean any = false;
+        for (final Playlist p : playlists) {
+            for (final Video v : p.videos) {
+                int pos = prefs.getInt("pos_" + v.ytId, 0);
+                if (pos <= 5000) continue;
+                any = true;
+                LinearLayout card = new LinearLayout(this);
+                card.setOrientation(LinearLayout.HORIZONTAL);
+                card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                card.setGravity(Gravity.CENTER_VERTICAL);
+                card.setBackground(rounded(CARD_NEXT, GOLD, 1, 20));
+                card.setElevation(dp(4));
+                card.setForeground(ripple());
+                card.setPadding(dp(14), dp(14), dp(14), dp(14));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.bottomMargin = dp(14);
+                card.setLayoutParams(lp);
+                ImageView thumb = new ImageView(this);
+                thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                loadThumb(thumb, v.ytId);
+                LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(dp(128), dp(76));
+                thLp.setMarginEnd(dp(14));
+                card.addView(thumb, thLp);
+                LinearLayout texts = new LinearLayout(this);
+                texts.setOrientation(LinearLayout.VERTICAL);
+                texts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                TextView t = tv(v.title, 17, TEXT, true);
+                t.setMaxLines(2); t.setEllipsize(TextUtils.TruncateAt.END);
+                texts.addView(t);
+                TextView info = tv(p.title + " · وقفت عند " + fmtDur(pos / 1000)
+                        + " من " + fmtDur(v.durationSecs), 14, GOLD, false);
+                info.setPadding(0, dp(6), 0, dp(8));
+                texts.addView(info);
+                ProgressBar bar = new ProgressBar(this, null,
+                        android.R.attr.progressBarStyleHorizontal);
+                bar.setMax(Math.max(v.durationSecs, 1));
+                bar.setProgress(Math.min(pos / 1000, v.durationSecs));
+                bar.getProgressDrawable().setColorFilter(GOLD,
+                        android.graphics.PorterDuff.Mode.SRC_IN);
+                texts.addView(bar, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(8)));
+                card.addView(texts, new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                card.setOnClickListener(view -> showPlayer(p, v));
+                col.addView(card);
+            }
+        }
+        if (!any) {
+            TextView empty = tv("لسه مفيش فيديو واقف في النص.\nشغّل أي فيديو واخرج، وهتلاقيه هنا مستنيك.",
+                    17, MUTED, false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(0, dp(40), 0, dp(40));
+            col.addView(empty);
+        }
+        TextView ver = tv("مهام يوتيوب · نسخة 5.2", 12, MUTED, false);
+        ver.setGravity(Gravity.CENTER);
+        col.addView(ver);
+        setScreen(withBottomNav(scroll(col), 1));
+    }
+
+    void showSettings() {
+        screen = 0; currentPlaylist = null; currentVideo = null;
+        LinearLayout col = column();
+        col.setPadding(dp(18), dp(20), dp(18), dp(28));
+        int total = 0, done = 0;
+        for (Playlist p : playlists) { total += p.videos.size(); done += doneCount(p); }
+        col.addView(heroHeader("الإعدادات",
+                "خلصت " + done + " من " + total + " فيديو",
+                total == 0 ? 0 : done * 100 / total));
+        Button signInBtn = goldButton("تسجيل دخول يوتيوب");
+        signInBtn.setOnClickListener(v -> showSignIn());
+        col.addView(signInBtn);
+        TextView note = tv("سجّل دخولك مرة واحدة، وبعدها الفيديوهات اللي تشوفها جوّه التطبيق "
+                + "هتتحسب في سجل مشاهدات يوتيوب بتاعك.", 14, MUTED, false);
+        note.setPadding(0, dp(4), 0, dp(20));
+        col.addView(note);
+        TextView about = tv("عن التطبيق", 20, GOLD, true);
+        about.setPadding(0, 0, 0, dp(10));
+        col.addView(about);
+        TextView aboutTxt = tv("مهام يوتيوب · نسخة 5.2\n"
+                + playlists.size() + " قوائم · " + total + " فيديو · خلصت " + done + "\n"
+                + "علاماتك ومواضعك محفوظة على موبايلك.", 15, MUTED, false);
+        aboutTxt.setPadding(dp(16), dp(16), dp(16), dp(16));
+        aboutTxt.setBackground(rounded(CARD, BORDER, 1, 20));
+        col.addView(aboutTxt);
+        setScreen(withBottomNav(scroll(col), 2));
+    }
+
+    // ---------- home ----------
+    void showHome() {
+        screen = 0; currentPlaylist = null; currentVideo = null;
+        LinearLayout col = column();
+        col.setPadding(dp(18), dp(20), dp(18), dp(28));
+        int total = 0, done = 0;
+        for (Playlist p : playlists) { total += p.videos.size(); done += doneCount(p); }
+        col.addView(heroHeader("مهام يوتيوب",
+                "خلصت " + done + " من " + total + " فيديو · دوس على أي قائمة وابدأ",
+                total == 0 ? 0 : done * 100 / total));
+
+        // continue-watching horizontal row
+        LinearLayout contRow = new LinearLayout(this);
+        contRow.setOrientation(LinearLayout.HORIZONTAL);
+        contRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        int contCount = 0;
+        for (final Playlist p : playlists) {
+            for (final Video v : p.videos) {
+                int pos = prefs.getInt("pos_" + v.ytId, 0);
+                if (pos <= 5000 || contCount >= 10) continue;
+                contCount++;
+                LinearLayout mini = new LinearLayout(this);
+                mini.setOrientation(LinearLayout.VERTICAL);
+                mini.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                mini.setBackground(rounded(CARD_NEXT, GOLD, 1, 18));
+                mini.setForeground(ripple());
+                mini.setPadding(dp(10), dp(10), dp(10), dp(10));
+                LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(190),
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                mlp.setMarginEnd(dp(12));
+                mini.setLayoutParams(mlp);
+                ImageView thumb = new ImageView(this);
+                thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                loadThumb(thumb, v.ytId);
+                mini.addView(thumb, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(100)));
+                TextView t = tv(v.title, 14, TEXT, true);
+                t.setMaxLines(2); t.setEllipsize(TextUtils.TruncateAt.END);
+                t.setPadding(0, dp(8), 0, dp(4));
+                mini.addView(t);
+                mini.addView(tv("كمل من " + fmtDur(pos / 1000), 13, GOLD, true));
+                mini.setOnClickListener(view -> showPlayer(p, v));
+                contRow.addView(mini);
+            }
+        }
+        if (contCount > 0) {
+            TextView contTitle = tv("أكمل المشاهدة", 22, GOLD, true);
+            contTitle.setPadding(0, dp(2), 0, dp(12));
+            col.addView(contTitle);
+            HorizontalScrollView hsv = new HorizontalScrollView(this);
+            hsv.setHorizontalScrollBarEnabled(false);
+            hsv.addView(contRow);
+            LinearLayout.LayoutParams hsvLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            hsvLp.bottomMargin = dp(20);
+            col.addView(hsv, hsvLp);
+        }
+
+        // search
+        EditText search = new EditText(this);
+        search.setHint("ابحث في قوائمك وفيديوهاتك…");
+        search.setTextSize(16);
+        search.setTextColor(TEXT);
+        search.setHintTextColor(MUTED);
+        search.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        search.setBackground(rounded(CARD, GOLD, 1, 999));
+        search.setPadding(dp(20), dp(14), dp(20), dp(14));
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.bottomMargin = dp(18);
+        search.setLayoutParams(sLp);
+        col.addView(search);
+
+        TextView section = tv("قوائمك", 24, GOLD, true);
+        section.setPadding(0, dp(2), 0, dp(14));
+        col.addView(section);
+
+        final LinearLayout cardsBox = new LinearLayout(this);
+        cardsBox.setOrientation(LinearLayout.VERTICAL);
+        cardsBox.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        col.addView(cardsBox);
+
+        final Runnable[] render = new Runnable[1];
+        render[0] = () -> {
+            String q = search.getText().toString().trim();
+            cardsBox.removeAllViews();
+            for (final Playlist p : playlists) {
+                boolean match = q.isEmpty() || p.title.contains(q);
+                if (!match) {
+                    for (Video v : p.videos) if (v.title.contains(q)) { match = true; break; }
+                }
+                if (!match) continue;
+                int d = doneCount(p), t = p.videos.size();
+                LinearLayout card = new LinearLayout(this);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                card.setBackground(rounded(CARD, BORDER, 1, 24));
+                card.setElevation(dp(6));
+                card.setForeground(ripple());
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.bottomMargin = dp(18);
+                card.setLayoutParams(lp);
+                if (!p.videos.isEmpty()) {
+                    ImageView thumb = new ImageView(this);
+                    thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    loadThumb(thumb, p.videos.get(0).ytId);
+                    card.addView(thumb, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, dp(150)));
+                }
+                LinearLayout body = new LinearLayout(this);
+                body.setOrientation(LinearLayout.HORIZONTAL);
+                body.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                body.setGravity(Gravity.CENTER_VERTICAL);
+                body.setPadding(dp(18), dp(16), dp(18), dp(18));
+                RingView ring = new RingView(t == 0 ? 0 : d * 100 / t);
+                body.addView(ring, new LinearLayout.LayoutParams(dp(72), dp(72)));
+                LinearLayout texts = new LinearLayout(this);
+                texts.setOrientation(LinearLayout.VERTICAL);
+                texts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                texts.setPadding(dp(14), 0, 0, 0);
+                texts.addView(tv(p.title, 22, TEXT, true));
+                long remain = 0;
+                for (Video v : p.videos) if (!isDone(p, v)) remain += v.durationSecs;
+                TextView info = tv("خلصت " + d + " من " + t + " · فاضل لك " + fmtRemain(remain),
+                        15, MUTED, false);
+                info.setPadding(0, dp(6), 0, dp(10));
+                texts.addView(info);
+                ProgressBar bar = new ProgressBar(this, null,
+                        android.R.attr.progressBarStyleHorizontal);
+                bar.setMax(Math.max(t, 1)); bar.setProgress(d);
+                bar.getProgressDrawable().setColorFilter(GOLD,
+                        android.graphics.PorterDuff.Mode.SRC_IN);
+                texts.addView(bar, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(10)));
+                body.addView(texts, new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                card.addView(body);
+                card.setOnClickListener(v -> { filter = 0; scrollYPlaylist = 0; showPlaylist(p); });
+                cardsBox.addView(card);
+            }
+            if (cardsBox.getChildCount() == 0) {
+                TextView empty = tv("مفيش حاجة مطابقة لبحثك", 16, MUTED, false);
+                empty.setGravity(Gravity.CENTER);
+                empty.setPadding(0, dp(24), 0, dp(24));
+                cardsBox.addView(empty);
+            }
+        };
+        render[0].run();
+        search.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+            public void onTextChanged(CharSequence c, int a, int b, int d) { render[0].run(); }
+            public void afterTextChanged(Editable e) {}
+        });
+
+        TextView verHome = tv("نسخة 5.2", 12, MUTED, false);
+        verHome.setGravity(Gravity.CENTER);
+        verHome.setPadding(0, dp(6), 0, dp(6));
+        col.addView(verHome);
+        setScreen(withBottomNav(scroll(col), 0));
+    }
+
+    // ---------- playlist ----------
+    void showPlaylist(final Playlist p) {
+        screen = 1; currentPlaylist = p; currentVideo = null;
+        LinearLayout col = column();
+
+        TextView back = tv("‹  كل البلاي ليستات", 16, GOLD, true);
+        back.setPadding(0, dp(4), 0, dp(10));
+        back.setOnClickListener(v -> { scrollYPlaylist = 0; showHome(); });
+        col.addView(back);
+
+        if (!p.videos.isEmpty()) {
+            ImageView headerImg = new ImageView(this);
+            headerImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            loadThumb(headerImg, p.videos.get(0).ytId);
+            LinearLayout.LayoutParams hiLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(180));
+            hiLp.bottomMargin = dp(16);
+            headerImg.setLayoutParams(hiLp);
+            col.addView(headerImg);
+        }
+        final LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        col.addView(header);
+
+        // gold open-in-YouTube button + copy button (v4.1)
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        brLp.topMargin = dp(14); brLp.bottomMargin = dp(14);
+        btnRow.setLayoutParams(brLp);
+        Button openBtn = goldButton("▶  افتحها في يوتيوب");
+        LinearLayout.LayoutParams obLp = new LinearLayout.LayoutParams(0, dp(52), 1f);
+        obLp.setMarginEnd(dp(10));
+        openBtn.setLayoutParams(obLp);
+        openBtn.setOnClickListener(v -> openGreenTuberPlaylist(p));
+        btnRow.addView(openBtn);
+        Button copyBtn = iconButton("⧉");
+        copyBtn.setOnClickListener(v ->
+                copyText("https://www.youtube.com/playlist?list=" + p.ytId));
+        btnRow.addView(copyBtn, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        col.addView(btnRow);
+
+        final LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        chips.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chLp.bottomMargin = dp(14);
+        chips.setLayoutParams(chLp);
+        col.addView(chips);
+
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        col.addView(list);
+
+        final Runnable[] refresh = new Runnable[1];
+        refresh[0] = () -> {
+            int d = doneCount(p), t = p.videos.size();
+            long remain = 0;
+            for (Video v : p.videos) if (!isDone(p, v)) remain += v.durationSecs;
+
+            header.removeAllViews();
+            RingView ring = new RingView(t == 0 ? 0 : d * 100 / t);
+            header.addView(ring, new LinearLayout.LayoutParams(dp(84), dp(84)));
+            LinearLayout hTexts = new LinearLayout(this);
+            hTexts.setOrientation(LinearLayout.VERTICAL);
+            hTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            hTexts.setPadding(dp(14), 0, 0, 0);
+            hTexts.addView(tv(p.title, 23, TEXT, true));
+            TextView info = tv("خلصت " + d + " من " + t + " · فاضل لك " + fmtRemain(remain), 15, MUTED, false);
+            info.setPadding(0, dp(6), 0, 0);
+            hTexts.addView(info);
+            header.addView(hTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            chips.removeAllViews();
+            String[] labels = {"الكل (" + t + ")", "لسه (" + (t - d) + ")", "خلصت (" + d + ")"};
+            for (int i = 0; i < 3; i++) {
+                final int idx = i;
+                Button chip = new Button(this);
+                chip.setText(labels[i]); chip.setTextSize(15);
+                chip.setAllCaps(false);
+                chip.setTypeface(Typeface.DEFAULT_BOLD);
+                if (filter == idx) {
+                    chip.setTextColor(BG);
+                    chip.setBackground(rounded(GOLD, GOLD, 0, 24));
+                } else {
+                    chip.setTextColor(TEXT);
+                    chip.setBackground(rounded(CARD, BORDER, 1, 24));
+                }
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+                clp.setMarginEnd(dp(8));
+                chip.setLayoutParams(clp);
+                chip.setPadding(dp(18), 0, dp(18), 0);
+                chip.setOnClickListener(v -> { filter = idx; refresh[0].run(); });
+                chips.addView(chip);
+            }
+
+            list.removeAllViews();
+            Video next = nextVideo(p);
+            for (final Video v : p.videos) {
+                boolean done = isDone(p, v);
+                if (filter == 1 && done) continue;
+                if (filter == 2 && !done) continue;
+                boolean isNext = next != null && v.position == next.position;
+                list.addView(videoRow(p, v, done, isNext, refresh[0]));
+            }
+            if (list.getChildCount() == 0) {
+                TextView empty = tv(filter == 2 ? "لسه ما خلصتش حاجة هنا" : "برافو، خلصت كل اللي هنا",
+                        16, MUTED, false);
+                empty.setGravity(Gravity.CENTER);
+                empty.setPadding(0, dp(24), 0, dp(24));
+                list.addView(empty);
+            }
+        };
+        refresh[0].run();
+
+        TextView verPl = tv("مهام يوتيوب · نسخة 5.2", 12, MUTED, false);
+        verPl.setGravity(Gravity.CENTER);
+        verPl.setPadding(0, dp(6), 0, dp(6));
+        col.addView(verPl);
+        playlistScroll = scroll(col);
+        setScreen(withBottomNav(playlistScroll, 0));
+        if (scrollYPlaylist > 0) playlistScroll.post(() -> playlistScroll.scrollTo(0, scrollYPlaylist));
+    }
+
+    View videoRow(final Playlist p, final Video v, boolean done, boolean isNext,
+                  final Runnable refresh) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(rounded(isNext ? CARD_NEXT : CARD, isNext ? GOLD : BORDER,
+                isNext ? 2 : 1, 16));
+        row.setPadding(dp(10), dp(10), dp(10), dp(10));
+        row.setElevation(dp(2));
+        row.setForeground(ripple());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(10);
+        row.setLayoutParams(lp);
+
+        // circle check
+        TextView check = new TextView(this);
+        check.setText(done ? "✓" : "");
+        check.setTextSize(18);
+        check.setTextColor(BG);
+        check.setTypeface(Typeface.DEFAULT_BOLD);
+        check.setGravity(Gravity.CENTER);
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(done ? GOLD : Color.TRANSPARENT);
+        circle.setStroke(dp(2), done ? GOLD : MUTED);
+        check.setBackground(circle);
+        LinearLayout.LayoutParams ckLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        ckLp.setMarginEnd(dp(10));
+        check.setLayoutParams(ckLp);
+        check.setOnClickListener(view -> {
+            setDone(p, v, !isDone(p, v));
+            refresh.run();
+        });
+        row.addView(check);
+
+        // thumbnail with duration badge
+        FrameLayout thumbBox = new FrameLayout(this);
+        LinearLayout.LayoutParams tbLp = new LinearLayout.LayoutParams(dp(118), dp(66));
+        tbLp.setMarginEnd(dp(12));
+        thumbBox.setLayoutParams(tbLp);
+        ImageView thumb = new ImageView(this);
+        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        thumb.setBackground(rounded(BORDER, BORDER, 0, 10));
+        thumbBox.addView(thumb, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        loadThumb(thumb, v.ytId);
+        TextView badge = new TextView(this);
+        badge.setText(fmtDur(v.durationSecs));
+        badge.setTextSize(11);
+        badge.setTextColor(Color.WHITE);
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        badge.setBackground(rounded(Color.parseColor("#CC000000"), Color.BLACK, 0, 6));
+        badge.setPadding(dp(5), dp(1), dp(5), dp(1));
+        FrameLayout.LayoutParams bdLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bdLp.gravity = Gravity.BOTTOM | Gravity.START;
+        bdLp.setMargins(dp(4), 0, 0, dp(4));
+        thumbBox.addView(badge, bdLp);
+        row.addView(thumbBox);
+
+        // texts
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        if (isNext) {
+            TextView nxt = tv("التالي عليك", 13, GOLD, true);
+            nxt.setPadding(0, 0, 0, dp(2));
+            texts.addView(nxt);
+        }
+        TextView t = tv(v.position + ". " + v.title, 16, done ? MUTED : TEXT, false);
+        t.setMaxLines(2);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        if (done) t.setPaintFlags(t.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+        texts.addView(t);
+        row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        // copy button
+        Button copy = iconButton("⧉");
+        LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        cpLp.setMarginStart(dp(8));
+        copy.setLayoutParams(cpLp);
+        copy.setOnClickListener(view ->
+                copyText("https://www.youtube.com/watch?v=" + v.ytId));
+        row.addView(copy);
+
+        row.setOnClickListener(view -> {
+            if (playlistScroll != null) scrollYPlaylist = playlistScroll.getScrollY();
+            showPlayer(p, v);
+        });
+        return row;
+    }
+
+    Button goldButton(String text) {
+        Button b = new Button(this);
+        b.setText(text); b.setTextSize(16); b.setTextColor(BG);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setBackground(rounded(GOLD, GOLD, 0, 14));
+        b.setAllCaps(false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+        lp.bottomMargin = dp(10);
+        b.setLayoutParams(lp);
+        return b;
+    }
+    Button darkButton(String text) {
+        Button b = new Button(this);
+        b.setText(text); b.setTextSize(16); b.setTextColor(GOLD);
+        b.setBackground(rounded(CARD, GOLD, 1, 14));
+        b.setAllCaps(false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+        lp.bottomMargin = dp(10);
+        b.setLayoutParams(lp);
+        return b;
+    }
+    Button iconButton(String text) {
+        Button b = new Button(this);
+        b.setText(text); b.setTextSize(18); b.setTextColor(GOLD);
+        b.setBackground(rounded(CARD, BORDER, 1, 14));
+        b.setAllCaps(false);
+        b.setPadding(0, 0, 0, 0);
+        return b;
+    }
+
+
+    // ---------- player UI helpers (v2.2 professional redesign) ----------
+    // v5.2: cinematic top/bottom scrim for the player overlay.
+    android.graphics.drawable.Drawable cinematicScrim() {
+        GradientDrawable g = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.argb(165, 10, 5, 2), Color.argb(28, 0, 0, 0),
+                        Color.argb(28, 0, 0, 0), Color.argb(190, 10, 5, 2)});
+        g.setGradientType(GradientDrawable.LINEAR_GRADIENT);
+        return g;
+    }
+    android.graphics.drawable.Drawable goldGradient(int radiusDp) {
+        GradientDrawable g = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.parseColor("#F2D27C"), GOLD,
+                        Color.parseColor("#B8862B")});
+        g.setCornerRadius(dp(radiusDp));
+        return g;
+    }
+    Button chipButton(String text) {
+        Button b = new Button(this);
+        b.setText(text); b.setTextSize(13.5f); b.setTextColor(TEXT);
+        b.setAllCaps(false);
+        b.setPadding(dp(14), 0, dp(14), 0);
+        b.setBackground(rounded(Color.parseColor("#33200F"), BORDER, 1, 999));
+        b.setStateListAnimator(null);
+        b.setElevation(dp(2));
+        return b;
+    }
+    void styleChip(Button b, boolean on) {
+        if (b == null) return;
+        if (on) {
+            b.setBackground(goldGradient(999));
+            b.setTextColor(BG);
+            b.setTypeface(Typeface.DEFAULT_BOLD);
+        } else {
+            b.setBackground(rounded(CARD, BORDER, 1, 999));
+            b.setTextColor(TEXT);
+            b.setTypeface(Typeface.DEFAULT);
+        }
+    }
+    void refreshToggleChips() {
+        if (captionsBtn != null) {
+            captionsBtn.setText(captionsOn ? "\u2713 الترجمة" : "الترجمة");
+            styleChip(captionsBtn, captionsOn);
+        }
+        if (loopBtn != null) {
+            loopBtn.setText(loopOn ? "\u2713 تكرار" : "تكرار");
+            styleChip(loopBtn, loopOn);
+        }
+        if (noMusicBtn != null) {
+            noMusicBtn.setText(noMusicOn ? "\u2713 من غير موسيقى" : "من غير موسيقى");
+            styleChip(noMusicBtn, noMusicOn);
+        }
+        if (bgPlayBtn != null) {
+            bgPlayBtn.setText(bgPlayOn ? "\u2713 تشغيل في الخلفية" : "تشغيل في الخلفية");
+            styleChip(bgPlayBtn, bgPlayOn);
+        }
+        if (audioOnlyBtn != null) {
+            audioOnlyBtn.setText(audioOnlyOn ? "\u2713 صوت بس" : "صوت بس");
+            styleChip(audioOnlyBtn, audioOnlyOn);
+        }
+    }
+    Button overlayIcon(String glyph, float sizeSp) {
+        Button b = new Button(this);
+        b.setText(glyph); b.setTextSize(sizeSp); b.setTextColor(Color.WHITE);
+        b.setAllCaps(false);
+        b.setPadding(0, 0, 0, 0);
+        b.setBackground(rounded(Color.argb(105, 20, 11, 6),
+                Color.argb(150, 227, 185, 78), 1, 999));
+        b.setElevation(dp(3));
+        b.setStateListAnimator(null);
+        return b;
+    }
+    void showControls(boolean autoHide) {
+        if (controlsOverlay == null) return;
+        controlsVisible = true;
+        controlsOverlay.setVisibility(View.VISIBLE);
+        controlsOverlay.animate().cancel();
+        controlsOverlay.animate().alpha(1f).setDuration(180).start();
+        if (hideControlsRunnable != null) {
+            mainHandler.removeCallbacks(hideControlsRunnable);
+        }
+        if (autoHide) {
+            hideControlsRunnable = () -> {
+                if (videoView != null && videoView.isPlaying()) hideControls();
+            };
+            mainHandler.postDelayed(hideControlsRunnable, 3000);
+        }
+    }
+    void hideControls() {
+        if (controlsOverlay == null) return;
+        controlsVisible = false;
+        controlsOverlay.animate().cancel();
+        controlsOverlay.animate().alpha(0f).setDuration(220)
+                .withEndAction(() -> {
+                    if (!controlsVisible && controlsOverlay != null) {
+                        controlsOverlay.setVisibility(View.GONE);
+                    }
+                }).start();
+    }
+    void toggleControlsOverlay() {
+        if (controlsVisible) hideControls(); else showControls(true);
+    }
+
+    // ---------- player (native, You Do style) ----------
+    void showPlayer(final Playlist p, final Video v) {
+        if (playerActive && currentVideo != null && currentVideo != v) {
+            saveCurrentPosition();
+        }
+        screen = 2; currentPlaylist = p; currentVideo = v;
+        stopNativePlayer();
+        destroyWebView();
+        trackingPlaybackUrl = null; trackingWatchtimeUrl = null;
+        audioOnlyUrl = null; audioOnlyUrlLow = null; hlsAudioUrl = null;
+        nativeMp = null; noMusicOn = false;
+        availableQualities = new ArrayList<>();
+        qualityUrls = new LinkedHashMap<>();
+        currentQuality = 0;
+        resumePosMs = prefs.getInt("pos_" + v.ytId, 0);
+        if (resumePosMs < 5000
+                || (v.durationSecs > 0
+                    && resumePosMs >= v.durationSecs * 1000 - 10000)) {
+            resumePosMs = 0;
+            prefs.edit().remove("pos_" + v.ytId).apply();
+        }
+        resumeFromSaved = resumePosMs > 0;
+        userSeekedToStart = false;
+        // v3.7: arm the pending-resume guard immediately, before
+        // extraction/prepared. Clearing it here (3.2-3.6) left a
+        // window where onPause/onStop/progress saves saw pos ~0
+        // with no guard and deleted the saved place, so the video
+        // restarted from the beginning.
+        pendingResumeMs = resumePosMs;
+        pendingResumeVideoId = resumePosMs > 0 ? v.ytId : "";
+        pendingResumeAttempt = 0;
+        stopVocalPlayer();
+        playbackSpeed = prefs.getFloat("speed", 1f);
+        loopOn = prefs.getBoolean("loop", false);
+        captionsOn = prefs.getBoolean("captions", false);
+        captionsLoading = false;
+        captionTimes = new ArrayList<>();
+        captionTexts = new ArrayList<>();
+        isFullscreen = false; inPip = false; userPaused = false;
+        bgPlayOn = prefs.getBoolean("bgplay", true);
+        audioOnlyOn = false; audioPrepared = false; audioPanel = null;
+        stopAudioPlayer();
+        channelName = prefs.getString("chan_name_" + v.ytId, "");
+        channelId = prefs.getString("chan_id_" + v.ytId, "");
+        channelAvatarUrl = channelId.isEmpty() ? ""
+                : prefs.getString("chan_avatar_" + channelId, "");
+        channelUrl = prefs.getString("chan_url_" + v.ytId, "");
+        LinearLayout col = column();
+        col.setPadding(0, 0, 0, 0);
+        playerCol = col;
+
+        // Slim top bar: quiet back chip + playlist name.
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(dp(12), dp(10), dp(12), dp(10));
+        GradientDrawable topGrad = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{Color.parseColor("#3A2412"), BG});
+        topBar.setBackground(topGrad);
+        Button back = chipButton("\u2039  رجوع");
+        back.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+        back.setOnClickListener(view -> showPlaylist(p));
+        topBar.addView(back);
+        TextView plName = tv(p.title + "  \u00B7  " + v.position + " من "
+                + p.videos.size(), 14, TEXT, true);
+        plName.setMaxLines(1);
+        plName.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams plLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        plLp.setMarginStart(dp(12));
+        plName.setLayoutParams(plLp);
+        topBar.addView(plName);
+        playerTopBar = topBar;
+        col.addView(topBar);
+
+        // Full-bleed 16:9 video with overlay controls.
+        videoBox = new FrameLayout(this);
+        videoBox.setBackgroundColor(Color.BLACK);
+        int width = getResources().getDisplayMetrics().widthPixels;
+        videoBox.setLayoutParams(new LinearLayout.LayoutParams(width, width * 9 / 16));
+        videoView = new VideoView(this);
+        videoBox.addView(videoView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        final ProgressBar spinner = new ProgressBar(this);
+        try { spinner.getIndeterminateDrawable().setTint(GOLD); }
+        catch (Exception ignored) {}
+        FrameLayout.LayoutParams spLp = new FrameLayout.LayoutParams(dp(44), dp(44));
+        spLp.gravity = Gravity.CENTER;
+        videoBox.addView(spinner, spLp);
+        final TextView status = tv("بنجهز الفيديو...", 14, GOLD, true);
+        status.setGravity(Gravity.CENTER);
+        status.setBackground(rounded(Color.argb(150, 0, 0, 0),
+                Color.argb(150, 0, 0, 0), 0, 999));
+        status.setPadding(dp(14), dp(5), dp(14), dp(5));
+        FrameLayout.LayoutParams stLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        stLp.bottomMargin = dp(52);
+        videoBox.addView(status, stLp);
+        captionLabel = tv("", 15, Color.WHITE, true);
+        captionLabel.setGravity(Gravity.CENTER);
+        captionLabel.setBackground(rounded(Color.argb(175, 0, 0, 0),
+                Color.argb(175, 0, 0, 0), 0, 8));
+        captionLabel.setPadding(dp(10), dp(4), dp(10), dp(4));
+        captionLabel.setVisibility(View.GONE);
+        FrameLayout.LayoutParams capLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        capLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        capLp.bottomMargin = dp(56);
+        capLp.leftMargin = dp(16); capLp.rightMargin = dp(16);
+        videoBox.addView(captionLabel, capLp);
+        seekIndicator = tv("", 17, Color.WHITE, true);
+        seekIndicator.setGravity(Gravity.CENTER);
+        seekIndicator.setBackground(rounded(Color.argb(150, 0, 0, 0),
+                Color.argb(150, 0, 0, 0), 0, 999));
+        seekIndicator.setPadding(dp(16), dp(8), dp(16), dp(8));
+        seekIndicator.setVisibility(View.GONE);
+        FrameLayout.LayoutParams siLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        siLp.gravity = Gravity.CENTER;
+        videoBox.addView(seekIndicator, siLp);
+        // Audio-only panel: thumbnail + title over the video area.
+        FrameLayout ap = new FrameLayout(this);
+        ap.setBackgroundColor(Color.parseColor("#241610"));
+        ImageView apThumb = new ImageView(this);
+        apThumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        apThumb.setAlpha(0.55f);
+        ap.addView(apThumb, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        loadThumb(apThumb, v.ytId);
+        TextView apLabel = tv("\u266A  صوت بس", 20, GOLD, true);
+        apLabel.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams apLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        apLp.gravity = Gravity.CENTER;
+        ap.addView(apLabel, apLp);
+        ap.setVisibility(View.GONE);
+        audioPanel = ap;
+        videoBox.addView(ap, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Overlay: scrim + centre transport + bottom seek row.
+        FrameLayout overlay = new FrameLayout(this);
+        controlsOverlay = overlay;
+        overlay.setBackground(cinematicScrim());
+        LinearLayout ovHead = new LinearLayout(this);
+        ovHead.setOrientation(LinearLayout.VERTICAL);
+        ovHead.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        ovHead.setPadding(dp(16), dp(12), dp(64), 0);
+        TextView ovTitle = tv(v.title, 15, Color.WHITE, true);
+        ovTitle.setMaxLines(1);
+        ovTitle.setEllipsize(TextUtils.TruncateAt.END);
+        ovTitle.setShadowLayer(dp(3), 0, dp(1), Color.BLACK);
+        ovHead.addView(ovTitle);
+        TextView ovSub = tv(channelName.isEmpty() ? p.title : channelName,
+                12.5f, Color.parseColor("#E8D9B8"), false);
+        ovSub.setMaxLines(1);
+        ovSub.setEllipsize(TextUtils.TruncateAt.END);
+        ovSub.setShadowLayer(dp(3), 0, dp(1), Color.BLACK);
+        ovHead.addView(ovSub);
+        FrameLayout.LayoutParams ovHeadLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        ovHeadLp.gravity = Gravity.TOP;
+        overlay.addView(ovHead, ovHeadLp);
+        LinearLayout centre = new LinearLayout(this);
+        centre.setOrientation(LinearLayout.HORIZONTAL);
+        centre.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        centre.setGravity(Gravity.CENTER);
+        Button back10Btn = overlayIcon("\u21BA", 22);
+        back10Btn.setContentDescription("تأخير 10 ثواني");
+        back10Btn.setLayoutParams(new LinearLayout.LayoutParams(dp(56), dp(56)));
+        back10Btn.setOnClickListener(view -> { seekBy(-10000); showControls(true); });
+        centre.addView(back10Btn);
+        playPauseBtn = overlayIcon("\u275A\u275A", 24);
+        playPauseBtn.setBackground(goldGradient(999));
+        playPauseBtn.setTextColor(BG);
+        playPauseBtn.setElevation(dp(6));
+        playPauseBtn.setContentDescription("تشغيل / إيقاف");
+        LinearLayout.LayoutParams ppLp = new LinearLayout.LayoutParams(dp(76), dp(76));
+        ppLp.setMargins(dp(26), 0, dp(26), 0);
+        playPauseBtn.setLayoutParams(ppLp);
+        centre.addView(playPauseBtn);
+        Button fwd10Btn = overlayIcon("\u21BB", 22);
+        fwd10Btn.setContentDescription("تقديم 10 ثواني");
+        fwd10Btn.setLayoutParams(new LinearLayout.LayoutParams(dp(56), dp(56)));
+        fwd10Btn.setOnClickListener(view -> { seekBy(10000); showControls(true); });
+        centre.addView(fwd10Btn);
+        FrameLayout.LayoutParams centreLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        centreLp.gravity = Gravity.CENTER;
+        overlay.addView(centre, centreLp);
+        Button pipBtn = overlayIcon("\u29C9", 17);
+        pipBtn.setContentDescription("صورة في صورة");
+        FrameLayout.LayoutParams pipLp = new FrameLayout.LayoutParams(dp(44), dp(44));
+        pipLp.gravity = Gravity.TOP | Gravity.END;
+        pipLp.setMargins(0, dp(10), dp(10), 0);
+        pipBtn.setLayoutParams(pipLp);
+        pipBtn.setOnClickListener(view -> enterPip());
+        overlay.addView(pipBtn);
+
+        LinearLayout controls = new LinearLayout(this);
+        controlsRow = controls;
+        controls.setOrientation(LinearLayout.HORIZONTAL);
+        controls.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        controls.setGravity(Gravity.CENTER_VERTICAL);
+        controls.setPadding(dp(14), dp(4), dp(10), dp(10));
+        timeLabel = tv("0:00 / " + fmtDur(v.durationSecs), 12.5f, Color.WHITE, true);
+        timeLabel.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        timeLabel.setBackground(rounded(Color.argb(110, 20, 11, 6),
+                Color.argb(110, 20, 11, 6), 0, 999));
+        timeLabel.setPadding(dp(10), dp(3), dp(10), dp(3));
+        controls.addView(timeLabel);
+        seekBar = new SeekBar(this);
+        seekBar.setPadding(dp(6), 0, dp(6), 0);
+        try {
+            // Slim gold track: dark rail + gold progress + gold thumb.
+            GradientDrawable rail = rounded(Color.argb(90, 255, 255, 255),
+                    Color.argb(90, 255, 255, 255), 0, 999);
+            rail.setSize(-1, dp(3));
+            GradientDrawable prog = rounded(GOLD, GOLD, 0, 999);
+            prog.setSize(-1, dp(3));
+            android.graphics.drawable.ClipDrawable clip =
+                    new android.graphics.drawable.ClipDrawable(prog,
+                            Gravity.START,
+                            android.graphics.drawable.ClipDrawable.HORIZONTAL);
+            android.graphics.drawable.LayerDrawable layers =
+                    new android.graphics.drawable.LayerDrawable(
+                            new android.graphics.drawable.Drawable[]{rail, clip});
+            layers.setId(0, android.R.id.background);
+            layers.setId(1, android.R.id.progress);
+            seekBar.setProgressDrawable(layers);
+            GradientDrawable thumb = rounded(GOLD, Color.WHITE, 2, 999);
+            thumb.setSize(dp(16), dp(16));
+            seekBar.setThumb(thumb);
+        } catch (Exception ignored) {}
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        sbLp.setMargins(dp(8), 0, dp(4), 0);
+        seekBar.setLayoutParams(sbLp);
+        controls.addView(seekBar);
+        Button fsBtn = overlayIcon("\u26F6", 17);
+        fsBtn.setContentDescription("ملء الشاشة");
+        fsBtn.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+        fsBtn.setOnClickListener(view -> toggleFullscreen());
+        controls.addView(fsBtn);
+        FrameLayout.LayoutParams ctLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ctLp.gravity = Gravity.BOTTOM;
+        overlay.addView(controls, ctLp);
+        videoBox.addView(overlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        col.addView(videoBox);
+
+        // Content under the video.
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        content.setPadding(dp(16), dp(14), dp(16), dp(20));
+        TextView title = tv(v.position + ". " + v.title, 19, TEXT, true);
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setLineSpacing(0, 1.15f);
+        content.addView(title);
+        TextView meta = tv("مدة الفيديو " + fmtDur(v.durationSecs)
+                + "  \u00B7  " + v.position + " من " + p.videos.size(), 13, MUTED, false);
+        meta.setPadding(0, dp(5), 0, dp(10));
+        content.addView(meta);
+        // Channel row: avatar + name, tap opens the channel in-app.
+        LinearLayout chanRow = new LinearLayout(this);
+        chanRow.setOrientation(LinearLayout.HORIZONTAL);
+        chanRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        chanRow.setGravity(Gravity.CENTER_VERTICAL);
+        chanRow.setBackground(rounded(Color.parseColor("#33200F"), BORDER, 1, 18));
+        chanRow.setElevation(dp(3));
+        chanRow.setPadding(dp(14), dp(10), dp(14), dp(10));
+        FrameLayout avatarBox = new FrameLayout(this);
+        channelAvatarView = new ImageView(this);
+        channelAvatarView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        avatarBox.addView(channelAvatarView, new FrameLayout.LayoutParams(
+                dp(42), dp(42)));
+        channelAvatarInitial = tv("", 17, BG, true);
+        channelAvatarInitial.setGravity(Gravity.CENTER);
+        channelAvatarInitial.setBackground(rounded(GOLD, GOLD, 0, 999));
+        avatarBox.addView(channelAvatarInitial, new FrameLayout.LayoutParams(
+                dp(42), dp(42)));
+        chanRow.addView(avatarBox, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        LinearLayout chanTexts = new LinearLayout(this);
+        chanTexts.setOrientation(LinearLayout.VERTICAL);
+        chanTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        channelNameLabel = tv("", 15, TEXT, true);
+        channelNameLabel.setMaxLines(1);
+        channelNameLabel.setEllipsize(TextUtils.TruncateAt.END);
+        chanTexts.addView(channelNameLabel);
+        chanTexts.addView(tv("دوس عشان تفتح القناة في يوتيوب", 12, MUTED, false));
+        LinearLayout.LayoutParams ctLp2 = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        ctLp2.setMarginStart(dp(12));
+        chanRow.addView(chanTexts, ctLp2);
+        chanRow.addView(tv("\u2039", 22, GOLD, true));
+        LinearLayout.LayoutParams chanLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        chanLp.bottomMargin = dp(14);
+        chanRow.setLayoutParams(chanLp);
+        chanRow.setOnClickListener(view -> openChannelInGreenTuber());
+        chanRow.setOnLongClickListener(view -> { openChannel(); return true; });
+        content.addView(chanRow);
+        updateChannelRow();
+        if (channelName.isEmpty() || channelId.isEmpty()) {
+            fetchChannelInfoFallback(v.ytId, 0);
+        }
+        if (bgPlayOn) requestNotificationPermission();
+
+        // Chips wrap into visible rows (v2.5): every feature is on
+        // screen at once, nothing hidden behind sideways scrolling.
+        LinearLayout chipRows = new LinearLayout(this);
+        chipRows.setOrientation(LinearLayout.VERTICAL);
+        chipRows.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout chipRow1 = new LinearLayout(this);
+        chipRow1.setOrientation(LinearLayout.HORIZONTAL);
+        chipRow1.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout chipRow2 = new LinearLayout(this);
+        chipRow2.setOrientation(LinearLayout.HORIZONTAL);
+        chipRow2.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout chipRow3 = new LinearLayout(this);
+        chipRow3.setOrientation(LinearLayout.HORIZONTAL);
+        chipRow3.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        qualityBtn = chipButton("الجودة");
+        qualityBtn.setOnClickListener(view -> showQualityPicker(p, v));
+        chipRow1.addView(qualityBtn, rowLp(true));
+        speedBtn = chipButton(speedLabel());
+        speedBtn.setOnClickListener(view -> showSpeedPicker());
+        chipRow1.addView(speedBtn, rowLp(false));
+        captionsBtn = chipButton("الترجمة");
+        captionsBtn.setOnClickListener(view -> toggleCaptions(v));
+        chipRow1.addView(captionsBtn, rowLp(false));
+        loopBtn = chipButton("تكرار");
+        loopBtn.setOnClickListener(view -> toggleLoop());
+        chipRow2.addView(loopBtn, rowLp(true));
+        noMusicBtn = chipButton("من غير موسيقى");
+        noMusicBtn.setOnClickListener(view -> toggleNoMusic(p, v));
+        chipRow2.addView(noMusicBtn, rowLp(false));
+        audioOnlyBtn = chipButton("صوت بس");
+        audioOnlyBtn.setOnClickListener(view -> toggleAudioOnly(p, v));
+        chipRow2.addView(audioOnlyBtn, rowLp(false));
+        bgPlayBtn = chipButton("تشغيل في الخلفية");
+        bgPlayBtn.setOnClickListener(view -> {
+            bgPlayOn = !bgPlayOn;
+            prefs.edit().putBoolean("bgplay", bgPlayOn).apply();
+            refreshToggleChips();
+            if (bgPlayOn) requestNotificationPermission();
+            Toast.makeText(this, bgPlayOn
+                    ? "الصوت هيكمل لو خرجت من التطبيق أو قفلت الشاشة"
+                    : "التشغيل في الخلفية وقف", Toast.LENGTH_LONG).show();
+        });
+        chipRow3.addView(bgPlayBtn, rowLp(true));
+        chipRows.addView(chipRow1);
+        chipRows.addView(chipRow2);
+        chipRows.addView(chipRow3);
+        LinearLayout.LayoutParams csLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        csLp.bottomMargin = dp(4);
+        chipRows.setLayoutParams(csLp);
+        content.addView(chipRows);
+        refreshToggleChips();
+
+        // Secondary actions: summary + prev/next.
+        LinearLayout secondary = new LinearLayout(this);
+        secondary.setOrientation(LinearLayout.HORIZONTAL);
+        secondary.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        summaryBtn = chipButton("\u2726  تلخيص الفيديو");
+        summaryBtn.setOnClickListener(view -> summarizeVideo(v));
+        secondary.addView(summaryBtn, rowLp(true));
+        Button prevBtn = chipButton("\u2039  السابق");
+        prevBtn.setOnClickListener(view -> stepVideo(p, v, -1));
+        secondary.addView(prevBtn, rowLp(false));
+        Button nextBtn = chipButton("التالي  \u203A");
+        nextBtn.setOnClickListener(view -> stepVideo(p, v, 1));
+        secondary.addView(nextBtn, rowLp(false));
+        LinearLayout.LayoutParams secLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        secLp.bottomMargin = dp(18);
+        secondary.setLayoutParams(secLp);
+        content.addView(secondary);
+
+        Button doneBtn = goldButton(isDone(p, v) ? "\u2713 خلصته قبل كده" : "\u2713  خلصت الفيديو ده");
+        doneBtn.setBackground(goldGradient(18));
+        doneBtn.setTextSize(17);
+        doneBtn.setElevation(dp(4));
+        doneBtn.setOnClickListener(view -> {
+            setDone(p, v, true);
+            Toast.makeText(this, "برافو عليك، اتعلّم عليه إنه خلص", Toast.LENGTH_SHORT).show();
+            showPlaylist(p);
+        });
+        content.addView(doneBtn);
+        Button gt = chipButton("\u25B6  افتح في GreenTuber");
+        gt.setTextColor(GOLD);
+        LinearLayout.LayoutParams gtLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
+        gtLp.gravity = Gravity.CENTER_HORIZONTAL;
+        gt.setLayoutParams(gtLp);
+        gt.setOnClickListener(view -> openGreenTuber(v));
+        content.addView(gt);
+        TextView note = tv("الفيديو بيشتغل هنا جوّه التطبيق نفسه. "
+                + "لو سجلت دخول يوتيوب، المشاهدة هتتحسب في سجلك.",
+                12.5f, MUTED, false);
+        note.setGravity(Gravity.CENTER);
+        note.setPadding(dp(8), dp(12), dp(8), 0);
+        content.addView(note);
+
+        ScrollView contentScroll = new ScrollView(this);
+        contentScroll.setBackgroundColor(BG);
+        contentScroll.addView(content);
+        playerContentScroll = contentScroll;
+        col.addView(contentScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        rootFrame.removeAllViews();
+        rootFrame.addView(col, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        playerActive = true;
+        playPauseBtn.setOnClickListener(view -> togglePlayPause());
+        View.OnTouchListener tapHandler = (view, event) -> {
+            if (event.getAction() != MotionEvent.ACTION_UP) return true;
+            long now = System.currentTimeMillis();
+            float x = event.getX();
+            int w = Math.max(videoBox.getWidth(), 1);
+            if (now - lastTapAt < 300) {
+                // Double tap: left third back, right third forward.
+                lastTapAt = 0;
+                if (pendingSingleTap != null) {
+                    mainHandler.removeCallbacks(pendingSingleTap);
+                    pendingSingleTap = null;
+                }
+                if (x < w / 3f) seekBy(-10000);
+                else if (x > w * 2f / 3f) seekBy(10000);
+                else togglePlayPause();
+            } else {
+                lastTapAt = now;
+                pendingSingleTap = () -> { pendingSingleTap = null; toggleControlsOverlay(); };
+                mainHandler.postDelayed(pendingSingleTap, 300);
+            }
+            return true;
+        };
+        videoView.setOnTouchListener(tapHandler);
+        videoBox.setOnTouchListener(tapHandler);
+        if (captionsOn) loadCaptions(v);
+        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                if (fromUser && videoView != null && videoView.getDuration() > 0) {
+                    timeLabel.setText(fmtDur(progress / 1000) + " / "
+                            + fmtDur(videoView.getDuration() / 1000));
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar sb) { seekTracking = true; }
+            @Override public void onStopTrackingTouch(SeekBar sb) {
+                seekTracking = false;
+                userSeekedToStart = sb.getProgress() < 5000;
+                if (audioOnlyOn && audioMp != null && audioPrepared) {
+                    try { audioMp.seekTo(sb.getProgress()); }
+                    catch (Exception ignored) {}
+                } else if (videoView != null) {
+                    pendingResumeMs = 0; pendingResumeVideoId = "";
+                    videoView.seekTo(sb.getProgress());
+                    if (noMusicOn) startVocalPlayer(sb.getProgress());
+                }
+            }
+        });
+        videoView.setOnInfoListener((mp, what, extra) -> {
+            if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) {
+                spinner.setVisibility(View.VISIBLE);
+            } else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END
+                    || what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                spinner.setVisibility(View.GONE);
+                status.setVisibility(View.GONE);
+            }
+            return true;
+        });
+        videoView.setOnPreparedListener(mp -> {
+          try {
+            nativeMp = mp;
+            try {
+                mp.setOnSeekCompleteListener(mpx -> {
+                    if (pendingResumeMs > 0 && currentVideo == v) {
+                        verifyResumeSeek(pendingResumeAttempt);
+                    }
+                });
+            } catch (Exception ignored) {}
+            try {
+                mp.setWakeMode(this, PowerManager.SCREEN_BRIGHT_WAKE_LOCK);
+                mp.setScreenOnWhilePlaying(true);
+            } catch (Exception ignored) {}
+            if (noMusicOn) {
+                if (vocalDecodeActive) {
+                    // v3.0: decode path owns sound; a fresh session
+                    // (quality switch) must start muted or both play.
+                    try { mp.setVolume(0f, 0f); } catch (Exception ignored) {}
+                } else {
+                    // New session (quality switch etc.): keep sound on
+                    // with voice equalizer until decode path proves audible.
+                    try { mp.setVolume(1f, 1f); } catch (Exception ignored) {}
+                    if (vocalPlayer == null) applyVocalEq();
+                }
+            }
+            applySpeed();
+            try { mp.setLooping(loopOn); } catch (Exception ignored) {}
+            spinner.setVisibility(View.GONE);
+            status.setVisibility(View.GONE);
+            seekBar.setMax(videoView.getDuration());
+            boolean resuming = resumePosMs > 0;
+            if (resuming) {
+                final int target = resumePosMs;
+                resumePosMs = 0;
+                // Exact resume (v2.6): stay paused until the seek
+                // lands within ~1s of the saved place, then start.
+                // Starting immediately let buffering carry playback
+                // ahead of the stopped moment ("يجري شوية").
+                seekWithRetry(target, 0);
+                if (resumeFromSaved) {
+                    resumeFromSaved = false;
+                    Toast.makeText(this, "كملنا من مكان ما وقفت",
+                            Toast.LENGTH_SHORT).show();
+                }
+            } else {
+                videoView.start();
+            }
+            playPauseBtn.setText("\u275A\u275A");
+            showControls(true);
+            fireTracking(trackingPlaybackUrl, 0);
+            scheduleProgressTick(p, v);
+          } catch (Exception e) {
+            try { showWebPlayer(p, v); } catch (Exception ignored) {}
+          }
+        });
+        videoView.setOnCompletionListener(mp -> {
+            playPauseBtn.setText("\u25B6");
+            // Only a real finish clears the saved place; a spurious
+            // completion near the start must not delete it.
+            try {
+                int dur = mp.getDuration();
+                int pos = mp.getCurrentPosition();
+                if (dur <= 0 || pos >= dur - 15000) {
+                    prefs.edit().remove("pos_" + v.ytId).commit();
+                    pendingResumeMs = 0; pendingResumeVideoId = "";
+                }
+            } catch (Exception ignored) {}
+            stopVocalPlayer();
+        });
+        videoView.setOnErrorListener((mp, what, extra) -> {
+          try {
+            if (playerActive && currentVideo == v) {
+                // Try the next candidate stream (different quality/client)
+                // before giving up to the web player.
+                streamCandidateIdx++;
+                if (streamCandidateIdx < streamCandidates.size()) {
+                    // v3.7: re-preparing the next candidate must
+                    // seek back to where he was (or the pending
+                    // resume target), not restart from 0: onPrepared
+                    // consumes resumePosMs, so refill it here.
+                    int keepPos = pendingResumeMs > 0
+                            ? pendingResumeMs : currentPosMs();
+                    if (keepPos > 5000) resumePosMs = keepPos;
+                    status.setVisibility(View.VISIBLE);
+                    status.setText("بنحاول بجودة تانية...");
+                    spinner.setVisibility(View.VISIBLE);
+                    setStreamUri(streamCandidates.get(streamCandidateIdx));
+                    videoView.requestFocus();
+                } else {
+                    Toast.makeText(this, "المشغل الداخلي ما نفعش (" + lastExtractError
+                            + ")، بنفتح بالطريقة التانية", Toast.LENGTH_LONG).show();
+                    showWebPlayer(p, v);
+                }
+            }
+          } catch (Exception e) {
+            try { showWebPlayer(p, v); } catch (Exception ignored) {}
+          }
+            return true;
+        });
+
+        netPool.execute(() -> {
+          try {
+            final List<String> candidates = extractStreamCandidates(v.ytId);
+            mainHandler.post(() -> {
+              try {
+                if (!playerActive || currentVideo != v || videoView == null) return;
+                if (candidates.isEmpty()) {
+                    Toast.makeText(this, "المشغل الداخلي ما نفعش (" + lastExtractError
+                            + ")، بنفتح بالطريقة التانية", Toast.LENGTH_LONG).show();
+                    showWebPlayer(p, v);
+                } else {
+                    streamCandidates = candidates;
+                    streamCandidateIdx = 0;
+                    if (qualityBtn != null && currentQuality > 0) {
+                        qualityBtn.setText("الجودة: " + currentQuality + "p");
+                    }
+                    status.setText("بيحمّل...");
+                    setStreamUri(candidates.get(0));
+                    videoView.requestFocus();
+                }
+              } catch (Exception e) {
+                try {
+                    Toast.makeText(this, "المشغل الداخلي ما نفعش، بنفتح بالطريقة التانية",
+                            Toast.LENGTH_LONG).show();
+                    showWebPlayer(p, v);
+                } catch (Exception ignored) {}
+              }
+            });
+          } catch (Exception e) {
+            mainHandler.post(() -> {
+                if (playerActive && currentVideo == v) {
+                    try { showWebPlayer(p, v); } catch (Exception ignored) {}
+                }
+            });
+          }
+        });
+    }
+
+    void scheduleProgressTick(final Playlist p, final Video v) {
+        mainHandler.postDelayed(() -> {
+            if (!playerActive || currentVideo != v || videoView == null) return;
+            try {
+                int pos = currentPosMs();
+                int durMs = currentDurMs();
+                if (!seekTracking && durMs > 0) {
+                    seekBar.setMax(durMs);
+                    seekBar.setProgress(pos);
+                    timeLabel.setText(fmtDur(pos / 1000) + " / " + fmtDur(durMs / 1000));
+                }
+                if (captionsOn) updateCaption(pos);
+                // Save ~every 1s playing or paused (guarded by
+                // pending-resume / near-zero rules), so pausing
+                // then leaving/killing the app keeps the exact place.
+                if (System.currentTimeMillis() - lastPosSavedAt > 900) {
+                    lastPosSavedAt = System.currentTimeMillis();
+                    saveCurrentPosition();
+                }
+                if (isCurrentlyPlaying()
+                        && System.currentTimeMillis() - lastWatchtimeSent > 30000) {
+                    lastWatchtimeSent = System.currentTimeMillis();
+                    fireTracking(trackingWatchtimeUrl, pos / 1000);
+                }
+            } catch (Exception ignored) {}
+            scheduleProgressTick(p, v);
+        }, captionsOn ? 400 : 1000);
+    }
+
+    // ---------- YouTube-style controls (v2.1) ----------
+    Button smallDarkButton(String text) {
+        Button b = darkButton(text);
+        b.setTextSize(14);
+        return b;
+    }
+    LinearLayout.LayoutParams chipLp(boolean first) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
+        if (!first) lp.setMarginStart(dp(8));
+        return lp;
+    }
+    LinearLayout.LayoutParams rowLp(boolean first) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        if (!first) lp.setMarginStart(dp(6));
+        lp.bottomMargin = dp(10);
+        return lp;
+    }
+    String speedLabel() {
+        float sp = playbackSpeed;
+        String num = sp == (int) sp ? String.valueOf((int) sp)
+                : String.valueOf(sp).replaceAll("0+$", "").replaceAll("\\.$", "");
+        return "السرعة: " + num + "x";
+    }
+    void togglePlayPause() {
+        if (audioOnlyOn && audioMp != null && audioPrepared) {
+            try {
+                if (audioMp.isPlaying()) {
+                    userPaused = true;
+                    saveCurrentPosition();
+                    audioMp.pause();
+                    showControls(false);
+                    if (playPauseBtn != null) playPauseBtn.setText("\u25B6");
+                } else {
+                    userPaused = false;
+                    audioMp.start();
+                    showControls(true);
+                    if (playPauseBtn != null) playPauseBtn.setText("\u275A\u275A");
+                }
+            } catch (Exception ignored) {}
+            return;
+        }
+        if (videoView == null) return;
+        try {
+            if (!videoView.isPlaying() && pendingResumeMs > 0
+                    && currentVideo != null
+                    && currentVideo.ytId.equals(pendingResumeVideoId)
+                    && Math.abs(videoView.getCurrentPosition()
+                            - pendingResumeMs) > 1000) {
+                // Resume seek never landed: retry it paused-first
+                // instead of playing from the beginning.
+                userPaused = false;
+                seekWithRetry(pendingResumeMs, 0);
+                return;
+            }
+            if (videoView.isPlaying()) {
+                userPaused = true;
+                saveCurrentPosition();
+                videoView.pause();
+                showControls(false);
+                if (playPauseBtn != null) playPauseBtn.setText("\u25B6");
+                if (vocalPlayer != null) vocalPlayer.setPaused(true);
+            } else {
+                userPaused = false;
+                videoView.start();
+                showControls(true);
+                if (playPauseBtn != null) playPauseBtn.setText("\u275A\u275A");
+                if (vocalPlayer != null) vocalPlayer.setPaused(false);
+            }
+        } catch (Exception ignored) {}
+    }
+    void seekBy(int deltaMs) {
+        if (videoView == null && !audioOnlyOn) return;
+        try {
+            int dur = currentDurMs();
+            int pos = currentPosMs();
+            int target = Math.max(0, pos + deltaMs);
+            userSeekedToStart = target < 5000;
+            if (dur > 0) target = Math.min(target, Math.max(0, dur - 500));
+            if (audioOnlyOn && audioMp != null && audioPrepared) {
+                audioMp.seekTo(target);
+            } else if (videoView != null) {
+                videoView.seekTo(target);
+            }
+            if (seekBar != null && dur > 0) {
+                seekBar.setMax(dur); seekBar.setProgress(target);
+            }
+            if (timeLabel != null && dur > 0) {
+                timeLabel.setText(fmtDur(target / 1000) + " / " + fmtDur(dur / 1000));
+            }
+            if (noMusicOn && vocalPlayer != null) startVocalPlayer(target);
+            showSeekIndicator(deltaMs < 0 ? "\u21BA  10 ثواني" : "10 ثواني  \u21BB");
+        } catch (Exception ignored) {}
+    }
+    void showSeekIndicator(String text) {
+        if (seekIndicator == null) return;
+        seekIndicator.setText(text);
+        seekIndicator.setVisibility(View.VISIBLE);
+        mainHandler.postDelayed(() -> {
+            if (seekIndicator != null) seekIndicator.setVisibility(View.GONE);
+        }, 700);
+    }
+    void showSpeedPicker() {
+        final float[] speeds = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f};
+        String[] items = new String[speeds.length];
+        int checked = 2;
+        for (int i = 0; i < speeds.length; i++) {
+            float sp = speeds[i];
+            String num = sp == (int) sp ? String.valueOf((int) sp)
+                    : String.valueOf(sp).replaceAll("0+$", "").replaceAll("\\.$", "");
+            items[i] = num + "x" + (sp == playbackSpeed ? "  ✓" : "");
+            if (sp == playbackSpeed) checked = i;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("سرعة التشغيل")
+                .setSingleChoiceItems(items, checked, (dialog, which) -> {
+                    dialog.dismiss();
+                    playbackSpeed = speeds[which];
+                    prefs.edit().putFloat("speed", playbackSpeed).apply();
+                    if (speedBtn != null) speedBtn.setText(speedLabel());
+                    applySpeed();
+                    if (playbackSpeed != 1f && noMusicOn && vocalPlayer != null) {
+                        // Decode path cannot track speed; EQ path keeps
+                        // sound audible and in sync.
+                        fallbackNoMusic();
+                    }
+                })
+                .setNegativeButton("إلغاء", null)
+                .show();
+    }
+    void applySpeed() {
+        if (audioOnlyOn && audioMp != null && audioPrepared) {
+            try {
+                boolean wasPlaying = audioMp.isPlaying();
+                audioMp.setPlaybackParams(
+                        new PlaybackParams().setSpeed(playbackSpeed));
+                if (!wasPlaying && userPaused) {
+                    audioMp.pause();
+                    if (playPauseBtn != null) playPauseBtn.setText("\u25B6");
+                }
+            } catch (Exception ignored) {}
+            return;
+        }
+        if (nativeMp == null) return;
+        try {
+            boolean wasPlaying = videoView != null && videoView.isPlaying();
+            nativeMp.setPlaybackParams(
+                    new PlaybackParams().setSpeed(playbackSpeed));
+            if (!wasPlaying && userPaused && videoView != null) {
+                videoView.pause();
+                if (playPauseBtn != null) playPauseBtn.setText("\u25B6");
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "السرعة دي ما نفعتش في الفيديو ده",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+    void toggleLoop() {
+        loopOn = !loopOn;
+        prefs.edit().putBoolean("loop", loopOn).apply();
+        refreshToggleChips();
+        if (nativeMp != null) {
+            try { nativeMp.setLooping(loopOn); } catch (Exception ignored) {}
+        }
+        if (audioMp != null) {
+            try { audioMp.setLooping(loopOn); } catch (Exception ignored) {}
+        }
+        Toast.makeText(this, loopOn ? "التكرار شغال" : "التكرار وقف",
+                Toast.LENGTH_SHORT).show();
+    }
+    void stepVideo(final Playlist p, final Video v, int dir) {
+        int idx = p.videos.indexOf(v);
+        int target = idx + dir;
+        if (idx < 0 || target < 0 || target >= p.videos.size()) {
+            Toast.makeText(this, dir > 0 ? "ده آخر فيديو في القائمة"
+                    : "ده أول فيديو في القائمة", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        exitFullscreenLayout();
+        showPlayer(p, p.videos.get(target));
+    }
+    void toggleCaptions(final Video v) {
+        captionsOn = !captionsOn;
+        prefs.edit().putBoolean("captions", captionsOn).apply();
+        refreshToggleChips();
+        if (!captionsOn) {
+            if (captionLabel != null) captionLabel.setVisibility(View.GONE);
+            return;
+        }
+        if (!captionTexts.isEmpty()) return;
+        loadCaptions(v);
+    }
+    void loadCaptions(final Video v) {
+        if (captionsLoading || !captionTexts.isEmpty()) return;
+        captionsLoading = true;
+        Toast.makeText(this, "بنجيب الترجمة...", Toast.LENGTH_SHORT).show();
+        netPool.execute(() -> {
+            Object[] result = null;
+            try { result = fetchCaptionCues(v.ytId); }
+            catch (Exception ignored) {}
+            final Object[] res = result;
+            mainHandler.post(() -> {
+                captionsLoading = false;
+                if (currentVideo != v) return;
+                if (res == null) {
+                    captionsOn = false;
+                    prefs.edit().putBoolean("captions", false).apply();
+                    refreshToggleChips();
+                    Toast.makeText(this, "الفيديو ده مالوش ترجمة جاهزة",
+                            Toast.LENGTH_LONG).show();
+                } else {
+                    @SuppressWarnings("unchecked")
+                    List<long[]> times = (List<long[]>) res[0];
+                    @SuppressWarnings("unchecked")
+                    List<String> texts = (List<String>) res[1];
+                    captionTimes = times;
+                    captionTexts = texts;
+                    if (captionsOn && videoView != null) {
+                        updateCaption(videoView.getCurrentPosition());
+                    }
+                }
+            });
+        });
+    }
+    void updateCaption(int posMs) {
+        if (captionLabel == null || captionTexts.isEmpty()) return;
+        String found = null;
+        // Cues are chronological; linear scan is fine at 400ms ticks
+        // for typical cue counts, break once past the position.
+        for (int i = 0; i < captionTimes.size(); i++) {
+            long[] t = captionTimes.get(i);
+            if (posMs >= t[0] && posMs <= t[1]) { found = captionTexts.get(i); break; }
+            if (t[0] > posMs) break;
+        }
+        if (found == null) {
+            captionLabel.setVisibility(View.GONE);
+        } else {
+            if (!found.equals(captionLabel.getText().toString())) {
+                captionLabel.setText(found);
+            }
+            captionLabel.setVisibility(View.VISIBLE);
+        }
+    }
+    // Fullscreen resizes videoBox IN PLACE and hides the rest of the
+    // column. It must never reparent videoBox: removing it destroys
+    // the SurfaceView and VideoView restarts playback from 0.
+    void guardPositionAfterResize(final int savedPos, final boolean wasPlaying) {
+        mainHandler.postDelayed(() -> {
+            try {
+                if (!playerActive || videoView == null) return;
+                int pos = videoView.getCurrentPosition();
+                if (savedPos > 5000 && pos < savedPos - 3000) {
+                    videoView.seekTo(savedPos);
+                }
+                if (wasPlaying && !videoView.isPlaying() && !userPaused) {
+                    videoView.start();
+                    if (playPauseBtn != null) playPauseBtn.setText("\u275A\u275A");
+                }
+            } catch (Exception ignored) {}
+        }, 800);
+    }
+    void toggleFullscreen() {
+        if (videoBox == null || playerCol == null) return;
+        int savedPos = 0; boolean wasPlaying = false;
+        try {
+            if (videoView != null) {
+                savedPos = videoView.getCurrentPosition();
+                wasPlaying = videoView.isPlaying();
+            }
+        } catch (Exception ignored) {}
+        if (!isFullscreen) {
+            isFullscreen = true;
+            videoBoxOrigLp = videoBox.getLayoutParams();
+            if (playerTopBar != null) playerTopBar.setVisibility(View.GONE);
+            if (playerContentScroll != null) {
+                playerContentScroll.setVisibility(View.GONE);
+            }
+            applyFullscreenLayout();
+            showControls(true);
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            // Rotation finishes after this call; re-apply exact display
+            // size once landscape settles so no portrait margins remain.
+            mainHandler.postDelayed(() -> {
+                if (isFullscreen) applyFullscreenLayout();
+            }, 350);
+            mainHandler.postDelayed(() -> {
+                if (isFullscreen) applyFullscreenLayout();
+            }, 900);
+        } else {
+            exitFullscreenLayout();
+        }
+        guardPositionAfterResize(savedPos, wasPlaying);
+    }
+    // True fullscreen: immersive bars hidden, cutout area used, and
+    // videoBox sized to the exact display bounds (not the portrait
+    // layout size), video fitted to fill height/width preserving aspect.
+    void applyFullscreenLayout() {
+        try {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            if (Build.VERSION.SDK_INT >= 28) {
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams
+                        .LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                getWindow().setAttributes(lp);
+            }
+            if (Build.VERSION.SDK_INT >= 30) {
+                getWindow().setDecorFitsSystemWindows(false);
+                WindowInsetsController c =
+                        getWindow().getInsetsController();
+                if (c != null) {
+                    c.hide(WindowInsets.Type.statusBars()
+                            | WindowInsets.Type.navigationBars());
+                    c.setSystemBarsBehavior(WindowInsetsController
+                            .BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                }
+            }
+            getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+            if (playerCol != null) playerCol.setPadding(0, 0, 0, 0);
+            if (rootFrame != null) rootFrame.setPadding(0, 0, 0, 0);
+            android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+            int dw = Math.max(dm.widthPixels, dm.heightPixels);
+            int dh = Math.min(dm.widthPixels, dm.heightPixels);
+            if (getResources().getConfiguration().orientation
+                    == Configuration.ORIENTATION_LANDSCAPE) {
+                dw = dm.widthPixels; dh = dm.heightPixels;
+            }
+            if (videoBox != null) {
+                videoBox.setLayoutParams(new LinearLayout.LayoutParams(dw, dh));
+            }
+            if (videoView != null) {
+                double aspect = 16.0 / 9.0;
+                try {
+                    if (nativeMp != null && nativeMp.getVideoWidth() > 0
+                            && nativeMp.getVideoHeight() > 0) {
+                        aspect = (double) nativeMp.getVideoWidth()
+                                / nativeMp.getVideoHeight();
+                    }
+                } catch (Exception ignored) {}
+                int vw = dw, vh = (int) (dw / aspect);
+                if (vh > dh) { vh = dh; vw = (int) (dh * aspect); }
+                FrameLayout.LayoutParams vlp =
+                        new FrameLayout.LayoutParams(vw, vh);
+                vlp.gravity = Gravity.CENTER;
+                videoView.setLayoutParams(vlp);
+            }
+        } catch (Exception ignored) {}
+    }
+    @Override public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (isFullscreen) {
+            mainHandler.post(() -> { if (isFullscreen) applyFullscreenLayout(); });
+            mainHandler.postDelayed(() -> {
+                if (isFullscreen) applyFullscreenLayout();
+            }, 300);
+        }
+    }
+    void exitFullscreenLayout() {
+        if (videoBox == null || playerCol == null) { isFullscreen = false; return; }
+        if (!isFullscreen && !inPip) return;
+        isFullscreen = false;
+        try {
+            if (playerTopBar != null) playerTopBar.setVisibility(View.VISIBLE);
+            if (playerContentScroll != null) {
+                playerContentScroll.setVisibility(View.VISIBLE);
+            }
+            videoBox.setLayoutParams(videoBoxOrigLp != null ? videoBoxOrigLp
+                    : new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, dp(220)));
+            if (videoView != null) {
+                videoView.setLayoutParams(new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+        } catch (Exception ignored) {}
+        try { setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT); }
+        catch (Exception ignored) {}
+        try {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            if (Build.VERSION.SDK_INT >= 28) {
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams
+                        .LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+                getWindow().setAttributes(lp);
+            }
+            if (Build.VERSION.SDK_INT >= 30) {
+                getWindow().setDecorFitsSystemWindows(true);
+                WindowInsetsController c =
+                        getWindow().getInsetsController();
+                if (c != null) {
+                    c.show(WindowInsets.Type.statusBars()
+                            | WindowInsets.Type.navigationBars());
+                }
+            }
+        } catch (Exception ignored) {}
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+    }
+    void enterPip() {
+        if (android.os.Build.VERSION.SDK_INT < 26
+                || !getPackageManager().hasSystemFeature(
+                        PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            Toast.makeText(this, "صورة في صورة مش متاحة على الموبايل ده",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (videoView == null || !playerActive) {
+            Toast.makeText(this, "شغّل الفيديو الأول", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            // v3.2: set the flag BEFORE entering PiP. onPause fires
+            // before onPictureInPictureModeChanged, and with the
+            // flag still false onPause handed playback to the
+            // background service and paused the VideoView, leaving
+            // a clear but frozen PiP picture.
+            inPip = true;
+            PictureInPictureParams.Builder b =
+                    new PictureInPictureParams.Builder()
+                            .setAspectRatio(new Rational(16, 9));
+            if (Build.VERSION.SDK_INT >= 31) {
+                b.setAutoEnterEnabled(true);
+                b.setSeamlessResizeEnabled(true);
+            }
+            enterPictureInPictureMode(b.build());
+            // PiP video must keep playing, never pause on entry.
+            if (videoView != null && !userPaused) {
+                try { videoView.start(); } catch (Exception ignored) {}
+            }
+        } catch (Exception e) {
+            inPip = false;
+            Toast.makeText(this, "صورة في صورة ما نفعتش دلوقتي",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+    @Override public void onPictureInPictureModeChanged(boolean isInPip,
+            Configuration newConfig) {
+        super.onPictureInPictureModeChanged(isInPip, newConfig);
+        inPip = isInPip;
+        if (videoBox == null || playerCol == null) return;
+        int savedPos = 0; boolean wasPlaying = false;
+        try {
+            if (videoView != null) {
+                savedPos = videoView.getCurrentPosition();
+                wasPlaying = videoView.isPlaying();
+            }
+        } catch (Exception ignored) {}
+        try {
+            if (isInPip) {
+                if (isFullscreen) exitFullscreenLayout();
+                videoBoxOrigLp = videoBox.getLayoutParams();
+                if (playerTopBar != null) playerTopBar.setVisibility(View.GONE);
+                if (playerContentScroll != null) {
+                    playerContentScroll.setVisibility(View.GONE);
+                }
+                videoBox.setLayoutParams(new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
+                if (captionLabel != null) captionLabel.setVisibility(View.GONE);
+                if (seekIndicator != null) seekIndicator.setVisibility(View.GONE);
+                if (controlsOverlay != null) controlsOverlay.setVisibility(View.GONE);
+            } else {
+                if (playerTopBar != null) playerTopBar.setVisibility(View.VISIBLE);
+                if (playerContentScroll != null) {
+                    playerContentScroll.setVisibility(View.VISIBLE);
+                }
+                videoBox.setLayoutParams(videoBoxOrigLp != null ? videoBoxOrigLp
+                        : new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, dp(220)));
+                showControls(true);
+            }
+        } catch (Exception ignored) {}
+        if (isInPip && videoView != null && !userPaused) {
+            try { videoView.start(); } catch (Exception ignored) {}
+        }
+        guardPositionAfterResize(savedPos, wasPlaying || isInPip);
+    }
+
+    // v3.2: leaving via Home while playing enters PiP (video keeps
+    // playing in the floating window) instead of pausing; the
+    // background audio service remains the fallback when PiP is
+    // unavailable or bgPlayOn hand-off happens from onPause.
+    @Override protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        try {
+            if (playerActive && currentVideo != null && bgPlayOn
+                    && !suppressBgOnce && !userPaused
+                    && isCurrentlyPlaying() && !inPip
+                    && Build.VERSION.SDK_INT >= 26
+                    && getPackageManager().hasSystemFeature(
+                            PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+                enterPip();
+            }
+        } catch (Exception ignored) {}
+    }
+
+    // ---------- resume seek with verification (v2.5) ----------
+    // Root cause of resume failing: (1) the progress tick saved the
+    // near-zero position (deleting the saved place) before the HLS
+    // seek landed; (2) retries stopped after ~4s and a single
+    // optimistic getCurrentPosition could fool them. Now: pending
+    // target is protected from saves, seek uses SEEK_CLOSEST_SYNC,
+    // and a verification loop keeps seeking until the actual
+    // position is within 2s of target (up to ~20s).
+    void seekWithRetry(final int targetMs, final int attempt) {
+        if (targetMs <= 0 || videoView == null) return;
+        pendingResumeMs = targetMs;
+        pendingResumeVideoId = currentVideo != null ? currentVideo.ytId : "";
+        pendingResumeAutoplay = !userPaused;
+        pendingResumeAttempt = attempt;
+        // Pause first: while paused, buffering time cannot move the
+        // position ahead of the exact stopped moment.
+        try { videoView.pause(); } catch (Exception ignored) {}
+        doSeek(targetMs);
+        verifyResumeSeek(attempt);
+    }
+    void doSeek(int targetMs) {
+        try {
+            if (nativeMp != null
+                    && Build.VERSION.SDK_INT >= 26) {
+                // SEEK_CLOSEST (not CLOSEST_SYNC): land on the exact
+                // frame, not the next keyframe seconds ahead.
+                nativeMp.seekTo(targetMs, MediaPlayer.SEEK_CLOSEST);
+                return;
+            }
+        } catch (Exception ignored) {}
+        try { if (videoView != null) videoView.seekTo(targetMs); }
+        catch (Exception ignored) {}
+    }
+    void finishResumeSeek() {
+        pendingResumeMs = 0; pendingResumeVideoId = "";
+        if (pendingResumeAutoplay && !userPaused && videoView != null) {
+            try { videoView.start(); } catch (Exception ignored) {}
+            if (playPauseBtn != null) playPauseBtn.setText("\u275A\u275A");
+        }
+        pendingResumeAutoplay = false;
+    }
+    void verifyResumeSeek(final int attempt) {
+        if (pendingResumeMs <= 0) return;
+        final int target = pendingResumeMs;
+        mainHandler.postDelayed(() -> {
+            try {
+                if (!playerActive || videoView == null) return;
+                if (pendingResumeMs != target) return;
+                int pos = videoView.getCurrentPosition();
+                if (Math.abs(pos - target) <= 1000) {
+                    // Exact: within ~1s of where he stopped.
+                    finishResumeSeek();
+                    return;
+                }
+                if (attempt >= 40) {
+                    // v3.7: do NOT give up into playback from the
+                    // beginning (that also let saves delete the
+                    // place). Stay paused, keep the pending target
+                    // protected; pressing play retries the seek.
+                    try { videoView.pause(); } catch (Exception ignored) {}
+                    if (playPauseBtn != null) playPauseBtn.setText("\u25B6");
+                    Toast.makeText(this,
+                            "لسه بنوصل لمكان ما وقفت، دوس تشغيل وهنكمل من هناك",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                // Off in either direction (keyframe overshoot ahead
+                // or seek not landed yet): stay paused, seek again.
+                try { videoView.pause(); } catch (Exception ignored) {}
+                pendingResumeAttempt = attempt + 1;
+                doSeek(target);
+                verifyResumeSeek(attempt + 1);
+            } catch (Exception ignored) {}
+        }, attempt == 0 ? 500 : 400);
+    }
+
+    // ---------- v2.4: channel ----------
+    void onChannelKnown(final String videoId, final String author,
+            final String cid) {
+        if (author == null || author.isEmpty()) return;
+        try {
+            prefs.edit()
+                    .putString("chan_name_" + videoId, author)
+                    .putString("chan_id_" + videoId, cid == null ? "" : cid)
+                    .apply();
+        } catch (Exception ignored) {}
+        mainHandler.post(() -> {
+            if (currentVideo != null && videoId.equals(currentVideo.ytId)) {
+                channelName = author;
+                channelId = cid == null ? "" : cid;
+                if (!channelId.isEmpty()) {
+                    channelAvatarUrl = prefs.getString(
+                            "chan_avatar_" + channelId, "");
+                }
+                updateChannelRow();
+                if (!channelId.isEmpty() && channelAvatarUrl.isEmpty()) {
+                    fetchChannelAvatar(channelId);
+                }
+            }
+        });
+    }
+    void updateChannelRow() {
+        if (channelNameLabel == null) return;
+        channelNameLabel.setText(channelName.isEmpty()
+                ? "القناة: بنعرفها..." : "القناة: " + channelName);
+        if (channelAvatarInitial != null) {
+            String initial = channelName.isEmpty() ? "؟"
+                    : channelName.substring(0, 1);
+            channelAvatarInitial.setText(initial);
+            channelAvatarInitial.setVisibility(
+                    channelAvatarUrl.isEmpty() ? View.VISIBLE : View.GONE);
+        }
+        if (channelAvatarView != null && !channelAvatarUrl.isEmpty()) {
+            loadAvatar(channelAvatarView, channelAvatarUrl);
+        }
+    }
+    void loadAvatar(final ImageView iv, final String url) {
+        iv.setTag(url);
+        thumbPool.execute(() -> {
+            try {
+                HttpURLConnection conn = (HttpURLConnection)
+                        new URL(url).openConnection();
+                conn.setConnectTimeout(8000); conn.setReadTimeout(8000);
+                InputStream in = conn.getInputStream();
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                in.close(); conn.disconnect();
+                final Bitmap bmp = BitmapFactory.decodeByteArray(
+                        out.toByteArray(), 0, out.size());
+                if (bmp != null) {
+                    mainHandler.post(() -> {
+                        if (url.equals(iv.getTag())) iv.setImageBitmap(bmp);
+                    });
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+    JSONObject innertubeBrowse(String browseId, String params) throws Exception {
+        return innertubeBrowse(browseId, params, true);
+    }
+    JSONObject innertubeBrowse(String browseId, String params, boolean useAuth)
+            throws Exception {
+        String body = "{\"context\":{\"client\":{\"clientName\":\"WEB\","
+                + "\"clientVersion\":\"2.20250101.00.00\",\"hl\":\"ar\","
+                + "\"gl\":\"EG\"}},\"browseId\":\"" + browseId + "\""
+                + (params == null ? "" : ",\"params\":\"" + params + "\"")
+                + "}";
+        URL url = new URL("https://www.youtube.com/youtubei/v1/browse"
+                + "?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8&prettyPrint=false");
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setRequestMethod("POST");
+        conn.setConnectTimeout(10000); conn.setReadTimeout(10000);
+        conn.setRequestProperty("Content-Type", "application/json");
+        conn.setRequestProperty("User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+                + " (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+        conn.setRequestProperty("X-YouTube-Client-Name", "1");
+        conn.setRequestProperty("X-YouTube-Client-Version", "2.20250101.00.00");
+        if (useAuth) addAuthHeaders(conn);
+        conn.setDoOutput(true);
+        OutputStream os = conn.getOutputStream();
+        os.write(body.getBytes("UTF-8")); os.close();
+        InputStream in = conn.getInputStream();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[16384]; int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        in.close(); conn.disconnect();
+        return new JSONObject(out.toString("UTF-8"));
+    }
+    String findAvatarUrl(Object node) {
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            JSONObject dav = o.optJSONObject("decoratedAvatarViewModel");
+            if (dav != null) {
+                try {
+                    JSONArray sources = dav.getJSONObject("avatar")
+                            .getJSONObject("avatarViewModel")
+                            .getJSONObject("image").getJSONArray("sources");
+                    if (sources.length() > 0) {
+                        return sources.getJSONObject(
+                                Math.min(1, sources.length() - 1))
+                                .optString("url", "");
+                    }
+                } catch (Exception ignored) {}
+            }
+            java.util.Iterator<String> keys = o.keys();
+            while (keys.hasNext()) {
+                String r = findAvatarUrl(o.opt(keys.next()));
+                if (r != null && !r.isEmpty()) return r;
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length(); i++) {
+                String r = findAvatarUrl(a.opt(i));
+                if (r != null && !r.isEmpty()) return r;
+            }
+        }
+        return null;
+    }
+    void fetchChannelAvatar(final String cid) {
+        netPool.execute(() -> {
+            try {
+                JSONObject resp = innertubeBrowse(cid, null);
+                final String avatar = findAvatarUrl(resp);
+                if (avatar != null && !avatar.isEmpty()) {
+                    prefs.edit().putString("chan_avatar_" + cid, avatar).apply();
+                    mainHandler.post(() -> {
+                        if (cid.equals(channelId)) {
+                            channelAvatarUrl = avatar;
+                            updateChannelRow();
+                        }
+                    });
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+    void collectLockups(Object node, List<Video> out, Set<String> seen) {
+        if (out.size() >= 60) return;
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            JSONObject lock = o.optJSONObject("lockupViewModel");
+            if (lock != null) {
+                String vid = lock.optString("contentId", "");
+                if (!vid.isEmpty() && seen.add(vid)) {
+                    Video v = new Video();
+                    v.ytId = vid;
+                    v.position = out.size() + 1;
+                    v.title = vid;
+                    try {
+                        v.title = lock.getJSONObject("metadata")
+                                .getJSONObject("lockupMetadataViewModel")
+                                .getJSONObject("title").optString("content", vid);
+                    } catch (Exception ignored) {}
+                    v.durationSecs = parseBadgeDuration(lock);
+                    out.add(v);
+                }
+            }
+            java.util.Iterator<String> keys = o.keys();
+            while (keys.hasNext() && out.size() < 60) {
+                collectLockups(o.opt(keys.next()), out, seen);
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length() && out.size() < 60; i++) {
+                collectLockups(a.opt(i), out, seen);
+            }
+        }
+    }
+    int parseBadgeDuration(Object node) {
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            JSONObject badge = o.optJSONObject("thumbnailBadgeViewModel");
+            if (badge != null) {
+                String t = badge.optString("text", "");
+                String[] parts = t.split(":");
+                try {
+                    int secs = 0;
+                    for (String part : parts) {
+                        secs = secs * 60 + Integer.parseInt(part.trim());
+                    }
+                    if (secs > 0) return secs;
+                } catch (Exception ignored) {}
+            }
+            java.util.Iterator<String> keys = o.keys();
+            while (keys.hasNext()) {
+                int r = parseBadgeDuration(o.opt(keys.next()));
+                if (r > 0) return r;
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length(); i++) {
+                int r = parseBadgeDuration(a.opt(i));
+                if (r > 0) return r;
+            }
+        }
+        return 0;
+    }
+    // v2.7: oEmbed gives only @handle URL; resolve it to UC id so
+    // channel videos load in-app instead of leaving to GreenTuber.
+    String findBrowseId(Object node) {
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            String bid = o.optString("browseId", "");
+            if (bid.startsWith("UC") && bid.length() >= 20) return bid;
+            java.util.Iterator<String> keys = o.keys();
+            while (keys.hasNext()) {
+                String r = findBrowseId(o.opt(keys.next()));
+                if (r != null && !r.isEmpty()) return r;
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length(); i++) {
+                String r = findBrowseId(a.opt(i));
+                if (r != null && !r.isEmpty()) return r;
+            }
+        }
+        return null;
+    }
+    String resolveChannelId(String url) {
+        if (url == null || url.isEmpty()) return "";
+        int idx = url.indexOf("/channel/");
+        if (idx >= 0) {
+            String rest = url.substring(idx + 9);
+            int slash = rest.indexOf('/');
+            return slash >= 0 ? rest.substring(0, slash) : rest;
+        }
+        try {
+            String body = "{\"context\":{\"client\":{\"clientName\":\"WEB\","
+                    + "\"clientVersion\":\"2.20250101.00.00\",\"hl\":\"ar\","
+                    + "\"gl\":\"EG\"}},\"url\":\"" + url + "\"}";
+            URL u = new URL("https://www.youtube.com/youtubei/v1/navigation/resolve_url"
+                    + "?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8&prettyPrint=false");
+            HttpURLConnection conn = (HttpURLConnection) u.openConnection();
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(10000); conn.setReadTimeout(10000);
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("User-Agent",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+                    + " (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+            conn.setRequestProperty("X-YouTube-Client-Name", "1");
+            conn.setRequestProperty("X-YouTube-Client-Version", "2.20250101.00.00");
+            conn.setDoOutput(true);
+            OutputStream os = conn.getOutputStream();
+            os.write(body.getBytes("UTF-8")); os.close();
+            InputStream in = conn.getInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384]; int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            in.close(); conn.disconnect();
+            String cid = findBrowseId(new JSONObject(out.toString("UTF-8")));
+            return cid == null ? "" : cid;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+    // v2.5: channel info must never silently stay blank. If InnerTube
+    // extraction has not supplied author/channelId, oEmbed reliably
+    // returns author_name + author_url; retry a few times.
+    void fetchChannelInfoFallback(final String videoId, final int attempt) {
+        netPool.execute(() -> {
+            try {
+                String u = "https://www.youtube.com/oembed?url="
+                        + java.net.URLEncoder.encode(
+                                "https://www.youtube.com/watch?v=" + videoId,
+                                "UTF-8")
+                        + "&format=json";
+                HttpURLConnection conn = (HttpURLConnection)
+                        new URL(u).openConnection();
+                conn.setConnectTimeout(8000); conn.setReadTimeout(8000);
+                conn.setRequestProperty("User-Agent",
+                        "Mozilla/5.0 (Linux; Android 13; Redmi 10C) "
+                        + "AppleWebKit/537.36 (KHTML, like Gecko) "
+                        + "Chrome/120.0.6099.43 Mobile Safari/537.36");
+                InputStream in = conn.getInputStream();
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                in.close(); conn.disconnect();
+                JSONObject o = new JSONObject(out.toString("UTF-8"));
+                final String author = o.optString("author_name", "");
+                final String authorUrl = o.optString("author_url", "");
+                if (!author.isEmpty()) {
+                    final String resolvedCid = resolveChannelId(authorUrl);
+                    prefs.edit()
+                            .putString("chan_name_" + videoId, author)
+                            .putString("chan_url_" + videoId, authorUrl)
+                            .putString("chan_id_" + videoId, resolvedCid)
+                            .apply();
+                    mainHandler.post(() -> {
+                        if (currentVideo != null
+                                && videoId.equals(currentVideo.ytId)) {
+                            if (channelName.isEmpty()) channelName = author;
+                            if (!authorUrl.isEmpty()) channelUrl = authorUrl;
+                            if (!resolvedCid.isEmpty()) channelId = resolvedCid;
+                            updateChannelRow();
+                        }
+                    });
+                    return;
+                }
+            } catch (Exception ignored) {}
+            if (attempt < 2) {
+                mainHandler.postDelayed(
+                        () -> fetchChannelInfoFallback(videoId, attempt + 1),
+                        4000);
+            } else {
+                mainHandler.post(() -> {
+                    if (currentVideo != null
+                            && videoId.equals(currentVideo.ytId)
+                            && channelName.isEmpty()
+                            && channelNameLabel != null) {
+                        channelNameLabel.setText(
+                                "القناة: دوس هنا وهنحاول تاني");
+                    }
+                });
+            }
+        });
+    }
+    // v2.8: channel uploads via public RSS, parsed in-app.
+    List<Video> fetchChannelRss(String cid) throws Exception {
+        List<Video> out = new ArrayList<>();
+        HttpURLConnection conn = (HttpURLConnection) new URL(
+                "https://www.youtube.com/feeds/videos.xml?channel_id=" + cid)
+                .openConnection();
+        conn.setConnectTimeout(10000); conn.setReadTimeout(10000);
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+        InputStream in = conn.getInputStream();
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        byte[] b = new byte[8192]; int n;
+        while ((n = in.read(b)) > 0) buf.write(b, 0, n);
+        in.close(); conn.disconnect();
+        String xml = buf.toString("UTF-8");
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "<entry>.*?<yt:videoId>([^<]+)</yt:videoId>.*?<title>([^<]+)</title>",
+                java.util.regex.Pattern.DOTALL).matcher(xml);
+        int pos = 1;
+        while (m.find() && out.size() < 50) {
+            Video v = new Video();
+            v.position = pos++;
+            v.ytId = m.group(1).trim();
+            v.title = m.group(2).replace("&amp;", "&")
+                    .replace("&quot;", "\"").replace("&#39;", "'")
+                    .replace("&lt;", "<").replace("&gt;", ">");
+            v.durationSecs = 0;
+            out.add(v);
+        }
+        return out;
+    }
+    // v3.3: Saad wants the CHANNEL ITSELF in GreenTuber on tap
+    // (in-app channel videos moved to long-press). GreenTuber is a
+    // NewPipe derivative: its RouterActivity handles ACTION_SEND
+    // text/plain and ACTION_VIEW deep links for LinkType.CHANNEL
+    // and LinkType.PLAYLIST. Class names are obfuscated, so we
+    // discover the exported router activity at runtime via
+    // PackageManager instead of hard-coding a component.
+    // v4.1: Saad decided channel may open in YouTube.
+    void openChannelInGreenTuber() {
+        suppressBgOnce = true;
+        saveCurrentPosition();
+        String url = "";
+        if (channelId != null && !channelId.isEmpty()) {
+            url = "https://www.youtube.com/channel/" + channelId;
+        } else if (channelUrl != null && !channelUrl.isEmpty()) {
+            url = channelUrl;
+        }
+        if (url.isEmpty()) {
+            if (currentVideo != null) fetchChannelInfoFallback(currentVideo.ytId, 0);
+            Toast.makeText(this, "لسه بنعرف القناة، استنى ثواني ودوس تاني",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        openPlainUrl(url);
+    }
+    void openChannelInGreenTuber(String url) {
+        suppressBgOnce = true;
+        saveCurrentPosition();
+        openPlainUrl(url);
+    }
+    // v4.1: plain ACTION_VIEW, no package restriction —
+    // playlist/channel open in YouTube per Saad's decision.
+    void openPlainUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception e) {
+            Toast.makeText(this, "معرفناش نفتح اللينك",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+    // v3.5: v3.4 toast appeared but GreenTuber never came to
+    // front: step (1) resolved and startActivity returned
+    // without exception, yet the router activity finished
+    // instantly / never took focus, and success was assumed.
+    // Now every launch uses explicit component where possible
+    // + FLAG_ACTIVITY_NEW_TASK|CLEAR_TOP, and is VERIFIED:
+    // 900ms after launching, if this activity still has window
+    // focus, the launch did not take and we fall through to
+    // the next fallback with a toast naming the failure.
+    boolean openUrlInGreenTuberRouter(String url, String copyToast) {
+        java.util.List<Intent> chain = new java.util.ArrayList<>();
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        // Build candidate intents: VIEW/SEND, explicit component
+        // first, then explicit package.
+        Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+        view.setPackage("by.green.tuber");
+        view.addCategory(Intent.CATEGORY_BROWSABLE);
+        view.addCategory(Intent.CATEGORY_DEFAULT);
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_TEXT, url);
+        send.putExtra(Intent.EXTRA_SUBJECT, url);
+        send.setPackage("by.green.tuber");
+        for (Intent probe : new Intent[]{view, send}) {
+            try {
+                java.util.List<android.content.pm.ResolveInfo> list =
+                        getPackageManager().queryIntentActivities(probe,
+                                PackageManager.MATCH_ALL);
+                java.util.Collections.sort(list, (a, b) -> {
+                    String an = a.activityInfo == null || a.activityInfo.name == null
+                            ? "" : a.activityInfo.name.toLowerCase();
+                    String bn = b.activityInfo == null || b.activityInfo.name == null
+                            ? "" : b.activityInfo.name.toLowerCase();
+                    return Boolean.compare(!an.contains("router"),
+                            !bn.contains("router"));
+                });
+                for (android.content.pm.ResolveInfo ri : list) {
+                    if (ri.activityInfo == null
+                            || !"by.green.tuber".equals(ri.activityInfo.packageName)
+                            || !ri.activityInfo.exported) continue;
+                    Intent i = new Intent(probe);
+                    i.setComponent(new android.content.ComponentName(
+                            ri.activityInfo.packageName, ri.activityInfo.name));
+                    chain.add(i);
+                    labels.add(probe.getAction() + " مكوّن صريح");
+                }
+            } catch (Exception ignored) {}
+            chain.add(new Intent(probe));
+            labels.add(probe.getAction() + " باكدج صريح");
+        }
+        launchChainStep(url, copyToast, chain, labels, 0);
+        return true;
+    }
+    void launchChainStep(String url, String copyToast,
+            java.util.List<Intent> chain, java.util.List<String> labels,
+            int idx) {
+        launchChainStep(url, copyToast, chain, labels, idx, false);
+    }
+    void launchChainStep(String url, String copyToast,
+            java.util.List<Intent> chain, java.util.List<String> labels,
+            int idx, boolean copyOnlyIfAbsent) {
+        if (idx >= chain.size()) {
+            // Final fallback. v3.7 playlist: copy the link ONLY
+            // if GreenTuber is truly absent; if it is installed
+            // but every direct route failed, open it directly and
+            // say so instead of asking Saad to paste.
+            boolean gtPresent = false;
+            try {
+                getPackageManager().getPackageInfo("by.green.tuber", 0);
+                gtPresent = true;
+            } catch (Exception ignored) {}
+            if (!copyOnlyIfAbsent || !gtPresent) {
+                try {
+                    ClipboardManager cm = (ClipboardManager)
+                            getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(
+                            ClipData.newPlainText("youtube", url));
+                } catch (Exception ignored) {}
+                Toast.makeText(this, copyToast, Toast.LENGTH_LONG).show();
+            } else {
+                Toast.makeText(this,
+                        "بنفتح GreenTuber على طول",
+                        Toast.LENGTH_LONG).show();
+            }
+            try {
+                Intent main = getPackageManager()
+                        .getLaunchIntentForPackage("by.green.tuber");
+                if (main != null) {
+                    main.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                            | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    startActivity(main);
+                    return;
+                }
+            } catch (Exception e) {
+                Toast.makeText(this, "GreenTuber مش متاح: "
+                        + e.getClass().getSimpleName(),
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            Toast.makeText(this, "GreenTuber مش متاح، اللينك اتنسخ",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent i = chain.get(idx);
+        // Chooser keeps the plain v1.4 launch (no extra flags);
+        // direct intents get NEW_TASK|CLEAR_TOP.
+        if (!Intent.ACTION_CHOOSER.equals(i.getAction())) {
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        }
+        try {
+            startActivity(i);
+        } catch (Exception e) {
+            Toast.makeText(this, "محاولة فتح فشلت ("
+                    + e.getClass().getSimpleName() + ")، بنجرّب غيرها",
+                    Toast.LENGTH_SHORT).show();
+            launchChainStep(url, copyToast, chain, labels, idx + 1,
+                        copyOnlyIfAbsent);
+            return;
+        }
+        // Verify GreenTuber actually took focus; if we still
+        // have it after 900ms the router finished instantly.
+        mainHandler.postDelayed(() -> {
+            if (hasWindowFocus() && !isFinishing()) {
+                Toast.makeText(this,
+                        "GreenTuber ما فتحش بالطريقة دي، بنجرّب غيرها",
+                        Toast.LENGTH_SHORT).show();
+                launchChainStep(url, copyToast, chain, labels, idx + 1,
+                        copyOnlyIfAbsent);
+            } else {
+                Toast.makeText(this, "فتحنا اللينك في GreenTuber",
+                        Toast.LENGTH_LONG).show();
+            }
+        }, 900);
+    }
+    void openChannel() {
+        if ((channelId == null || channelId.isEmpty())
+                && channelUrl != null && !channelUrl.isEmpty()) {
+            final String url = channelUrl;
+            Toast.makeText(this, "بنجيب فيديوهات القناة...",
+                    Toast.LENGTH_SHORT).show();
+            netPool.execute(() -> {
+                final String resolved = resolveChannelId(url);
+                mainHandler.post(() -> {
+                    if (!resolved.isEmpty()) {
+                        channelId = resolved;
+                        if (currentVideo != null) {
+                            prefs.edit().putString(
+                                    "chan_id_" + currentVideo.ytId, resolved)
+                                    .apply();
+                        }
+                        openChannel();
+                    } else {
+                        Toast.makeText(this,
+                                "معرفناش نوصل للقناة جوّه التطبيق",
+                                Toast.LENGTH_LONG).show();
+                        openChannelInGreenTuber(url);
+                    }
+                });
+            });
+            return;
+        }
+        if (channelId == null || channelId.isEmpty()) {
+            if (currentVideo != null) {
+                fetchChannelInfoFallback(currentVideo.ytId, 0);
+            }
+            Toast.makeText(this, "لسه بنعرف القناة، استنى ثواني ودوس تاني",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String cid = channelId;
+        final String cname = channelName.isEmpty() ? "القناة" : channelName;
+        Toast.makeText(this, "بنجيب فيديوهات " + cname + "...",
+                Toast.LENGTH_SHORT).show();
+        netPool.execute(() -> {
+            List<Video> videos = new ArrayList<>();
+            String avatar = "";
+            String browseError = "";
+            for (boolean useAuth : new boolean[]{true, false}) {
+                if (!videos.isEmpty()) break;
+                try {
+                    JSONObject resp = innertubeBrowse(
+                            cid, "EgZ2aWRlb3PyBgQKAjoA", useAuth);
+                    collectLockups(resp, videos, new HashSet<String>());
+                    if (avatar == null || avatar.isEmpty()) {
+                        avatar = findAvatarUrl(resp);
+                    }
+                } catch (Exception e) {
+                    browseError = e.getClass().getSimpleName();
+                }
+                if (videos.isEmpty()) {
+                    try {
+                        JSONObject resp = innertubeBrowse(
+                                "VL" + "UU" + cid.substring(2), null, useAuth);
+                        collectLockups(resp, videos, new HashSet<String>());
+                    } catch (Exception e) {
+                        browseError = e.getClass().getSimpleName();
+                    }
+                }
+            }
+            if (videos.isEmpty()) {
+                // v2.8: uploads RSS needs no auth and reliably lists
+                // the channel's latest videos in-app.
+                try {
+                    videos.addAll(fetchChannelRss(cid));
+                } catch (Exception e) {
+                    browseError = e.getClass().getSimpleName();
+                }
+            }
+            final String browseErr = browseError;
+            final List<Video> result = videos;
+            final String avatarUrl = avatar;
+            mainHandler.post(() -> {
+                if (avatarUrl != null && !avatarUrl.isEmpty()) {
+                    prefs.edit().putString("chan_avatar_" + cid, avatarUrl)
+                            .apply();
+                }
+                if (result.isEmpty()) {
+                    Toast.makeText(this, "معرفناش نجيب فيديوهات القناة"
+                            + (browseErr.isEmpty() ? "" : " (" + browseErr + ")")
+                            + "، هنفتحها في يوتيوب",
+                            Toast.LENGTH_LONG).show();
+                    openChannelInGreenTuber(
+                            "https://www.youtube.com/channel/" + cid);
+                    return;
+                }
+                saveCurrentPosition();
+                Playlist cp = new Playlist();
+                cp.id = -Math.abs(cid.hashCode() % 100000) - 1;
+                cp.title = cname;
+                cp.ytId = "UU" + cid.substring(2);
+                cp.videos = result;
+                filter = 0; scrollYPlaylist = 0;
+                showPlaylist(cp);
+            });
+        });
+    }
+
+    // ---------- audio-only mode (v2.9 single-player redesign) ----------
+    // Root cause of the switching failures: every toggle tore down
+    // one player and built another (new MediaPlayer + network
+    // prepare + exact-seek verification loop on the way back), so
+    // the second switch could stop, go silent, or sit in a long
+    // seek/retry loop. Now there is ONE player: the same VideoView
+    // keeps playing the same muxed stream at the exact same
+    // position, and «صوت بس» only shows/hides the audio panel over
+    // the picture. No seek, no reload, no second player, so rapid
+    // repeated toggles cannot stop or desync playback. Background
+    // playback still hands off to PlaybackService on leaving the
+    // app, and no-music processing is untouched by the toggle.
+    void toggleAudioOnly(final Playlist p, final Video v) {
+        if (videoView == null) {
+            Toast.makeText(this, "لسه بنجهز الفيديو، جرّب بعد ما يشتغل",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        boolean wasPlaying = isCurrentlyPlaying();
+        saveCurrentPosition();
+        audioOnlyOn = !audioOnlyOn;
+        refreshToggleChips();
+        if (audioPanel != null) {
+            audioPanel.setVisibility(audioOnlyOn ? View.VISIBLE : View.GONE);
+        }
+        // Sound must stay audible: restore full volume unless the
+        // no-music decode path is proven audible (it owns sound then).
+        if (nativeMp != null && !vocalDecodeActive) {
+            try { nativeMp.setVolume(1f, 1f); } catch (Exception ignored) {}
+        }
+        if (wasPlaying && !userPaused) {
+            try { videoView.start(); } catch (Exception ignored) {}
+            if (playPauseBtn != null) playPauseBtn.setText("\u275A\u275A");
+        }
+        // Watchdog: if playback somehow stopped during the toggle,
+        // restart the SAME player in place (no seek, no rebuild).
+        final int gen = ++switchGen;
+        mainHandler.postDelayed(() -> {
+            try {
+                if (gen != switchGen || !playerActive || userPaused
+                        || videoView == null) return;
+                if (!videoView.isPlaying()) {
+                    if (nativeMp != null && !vocalDecodeActive) {
+                        try { nativeMp.setVolume(1f, 1f); }
+                        catch (Exception ignored) {}
+                    }
+                    videoView.start();
+                    if (playPauseBtn != null) {
+                        playPauseBtn.setText("\u275A\u275A");
+                    }
+                }
+            } catch (Exception ignored) {}
+        }, 1200);
+        Toast.makeText(this, audioOnlyOn
+                ? "صوت بس شغال من نفس الحتة"
+                : "رجعنا للفيديو من نفس الحتة",
+                Toast.LENGTH_SHORT).show();
+    }
+    void stopAudioPlayer() {
+        audioGen++; // invalidate every callback of the old player
+        if (audioMp != null) {
+            try { audioMp.setOnErrorListener(null); } catch (Exception ignored) {}
+            try { audioMp.setOnCompletionListener(null); } catch (Exception ignored) {}
+            try { audioMp.setOnPreparedListener(null); } catch (Exception ignored) {}
+            try { audioMp.setOnSeekCompleteListener(null); } catch (Exception ignored) {}
+            try { audioMp.stop(); } catch (Exception ignored) {}
+            try { audioMp.release(); } catch (Exception ignored) {}
+            audioMp = null;
+        }
+        audioPrepared = false;
+        audioSeekTargetMs = 0;
+    }
+
+    // ---------- v2.4: background playback ----------
+    void requestNotificationPermission() {
+        try {
+            if (Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                            != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(
+                        new String[]{"android.permission.POST_NOTIFICATIONS"}, 42);
+            }
+        } catch (Exception ignored) {}
+    }
+    boolean startBackgroundPlayback() {
+        try {
+            // v3.1: background = audio only, lightest first. Never
+            // hand the service the muxed video/HLS stream while an
+            // audio stream exists (that was the background lag).
+            java.util.List<String> bgUrls = new ArrayList<>();
+            if (audioOnlyUrlLow != null) bgUrls.add(audioOnlyUrlLow);
+            if (hlsAudioUrl != null && !bgUrls.contains(hlsAudioUrl)) {
+                bgUrls.add(hlsAudioUrl);
+            }
+            if (audioOnlyUrl != null && !bgUrls.contains(audioOnlyUrl)) {
+                bgUrls.add(audioOnlyUrl);
+            }
+            // Progressive mp4 candidate next; localhost HLS manifests
+            // (video) only as a true last resort.
+            for (String cand : streamCandidates) {
+                if (cand != null && !cand.contains("127.0.0.1")
+                        && !cand.contains(".m3u8")
+                        && !bgUrls.contains(cand)) bgUrls.add(cand);
+            }
+            for (String cand : streamCandidates) {
+                if (cand != null && !bgUrls.contains(cand)) bgUrls.add(cand);
+            }
+            String url = bgUrls.isEmpty() ? null : bgUrls.get(0);
+            String fallbackUrl = bgUrls.size() > 1 ? bgUrls.get(1) : null;
+            if (url == null || url.isEmpty() || currentVideo == null) {
+                return false;
+            }
+            int pos = currentPosMs();
+            Intent i = new Intent(this, PlaybackService.class);
+            i.setAction(PlaybackService.ACTION_START);
+            i.putExtra("url", url);
+            i.putExtra("fallbackUrl", fallbackUrl);
+            i.putExtra("title", currentVideo.title);
+            i.putExtra("videoId", currentVideo.ytId);
+            i.putExtra("positionMs", pos);
+            i.putExtra("speed", playbackSpeed);
+            i.putExtra("ua",
+                    "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)");
+            i.putExtra("trackingPlayback", trackingPlaybackUrl);
+            i.putExtra("trackingWatchtime", trackingWatchtimeUrl);
+            // v3.0: silence every in-app source BEFORE the service
+            // starts, so service audio never overlaps in-app audio.
+            if (videoView != null) {
+                try { videoView.pause(); } catch (Exception ignored) {}
+            }
+            if (nativeMp != null) {
+                try { nativeMp.setVolume(0f, 0f); } catch (Exception ignored) {}
+            }
+            if (vocalPlayer != null) vocalPlayer.setPaused(true);
+            stopAudioPlayer();
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
+            else startService(i);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+    void stopBackgroundService() {
+        // v3.0: release the service player synchronously on this
+        // thread first; the async ACTION_STOP intent alone let the
+        // service keep playing over the resumed in-app video.
+        try { PlaybackService.stopNow(); } catch (Exception ignored) {}
+        try {
+            Intent i = new Intent(this, PlaybackService.class);
+            i.setAction(PlaybackService.ACTION_STOP);
+            startService(i);
+        } catch (Exception ignored) {}
+    }
+
+    void stopNativePlayer() {
+        playerActive = false;
+        stopAudioPlayer();
+        audioOnlyOn = false;
+        stopBackgroundService();
+        if (isFullscreen || inPip) exitFullscreenLayout();
+        try { setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED); }
+        catch (Exception ignored) {}
+        try { getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); }
+        catch (Exception ignored) {}
+        noMusicOn = false;
+        vocalDecodeActive = false;
+        vocalWatchdogGen++;
+        stopVocalPlayer();
+        releaseVocalEq();
+        nativeMp = null;
+        if (videoView != null) {
+            try { videoView.stopPlayback(); } catch (Exception ignored) {}
+            videoView = null;
+        }
+    }
+
+    // ---------- «من غير موسيقى» vocal emphasis ----------
+    // Best-effort on-device music reduction: decode the audio-only
+    // stream, apply mid-side processing (keep the centre channel where
+    // the voice usually sits, strongly attenuate the stereo side where
+    // background music usually sits), and play it through AudioTrack
+    // while the VideoView picture plays muted in sync. Toggling off
+    // restores normal sound at the same position. This reduces music;
+    // it cannot remove music mixed dead-centre with the voice.
+    void toggleNoMusic(final Playlist p, final Video v) {
+        if (!noMusicOn) {
+            if (audioOnlyUrl == null || playbackSpeed != 1f) {
+                noMusicOn = true;
+                refreshToggleChips();
+                if (nativeMp != null) {
+                    try { nativeMp.setVolume(1f, 1f); } catch (Exception ignored) {}
+                }
+                if (!applyVocalEq()) {
+                    noMusicOn = false;
+                    refreshToggleChips();
+                    Toast.makeText(this, "لسه بنجهز الصوت، جرّب بعد ما الفيديو يشتغل",
+                            Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(this, "تقليل الموسيقى شغال بوضع الصوت الواضح",
+                            Toast.LENGTH_SHORT).show();
+                }
+                return;
+            }
+            noMusicOn = true;
+            refreshToggleChips();
+            // Do NOT mute yet: only mute once the processed path is
+            // proven audible, so there is never a silent gap.
+            int pos = videoView != null ? videoView.getCurrentPosition() : 0;
+            startVocalPlayer(pos);
+            Toast.makeText(this, "شغّلنا تقليل الموسيقى، الصوت هيبقى أوضح",
+                    Toast.LENGTH_SHORT).show();
+        } else {
+            noMusicOn = false;
+            vocalDecodeActive = false;
+            vocalWatchdogGen++;
+            refreshToggleChips();
+            stopVocalPlayer(); // synchronous: track stopped+released
+            releaseVocalEq();
+            if (nativeMp != null) {
+                try { nativeMp.setVolume(1f, 1f); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    // Fallback music reduction that can never go silent: keep the
+    // normal muxed sound and shape it with an Equalizer on the
+    // player's audio session — cut bass/treble where music sits,
+    // boost the voice band. Used if the separate decode path fails.
+    boolean applyVocalEq() {
+        try {
+            if (nativeMp == null) return false;
+            releaseVocalEq();
+            vocalEq = new Equalizer(0, nativeMp.getAudioSessionId());
+            short bands = vocalEq.getNumberOfBands();
+            short[] range = vocalEq.getBandLevelRange();
+            for (short i = 0; i < bands; i++) {
+                int freq = vocalEq.getCenterFreq(i) / 1000; // Hz
+                short level;
+                if (freq < 200) level = (short) Math.max(range[0], -1200);
+                else if (freq < 400) level = -600;
+                else if (freq <= 4000) level = (short) Math.min(range[1], 700);
+                else level = (short) Math.max(range[0], -1000);
+                vocalEq.setBandLevel(i, level);
+            }
+            vocalEq.setEnabled(true);
+            return true;
+        } catch (Exception e) {
+            releaseVocalEq();
+            return false;
+        }
+    }
+    void releaseVocalEq() {
+        try { if (vocalEq != null) { vocalEq.setEnabled(false); vocalEq.release(); } }
+        catch (Exception ignored) {}
+        vocalEq = null;
+    }
+
+    void startVocalPlayer(int positionMs) {
+        stopVocalPlayer();
+        releaseVocalEq();
+        if (audioOnlyUrl == null) { fallbackNoMusic(); return; }
+        vocalDecodeActive = true;
+        final int gen = ++vocalWatchdogGen;
+        final VocalFilterPlayer vp = new VocalFilterPlayer(audioOnlyUrl, positionMs,
+                () -> mainHandler.post(() -> {
+                    if (gen == vocalWatchdogGen && noMusicOn && playerActive) {
+                        fallbackNoMusic();
+                    }
+                }));
+        // v3.0: the decode thread waits on a latch until the main
+        // thread has muted the video; only then does its AudioTrack
+        // play. Native sound stays on during extraction (no silent
+        // gap) yet the two sources are never audible together.
+        vp.onReady = () -> mainHandler.post(() -> {
+            if (gen == vocalWatchdogGen && noMusicOn && playerActive
+                    && nativeMp != null) {
+                try { nativeMp.setVolume(0f, 0f); } catch (Exception ignored) {}
+            }
+            vp.readyLatch.countDown();
+        });
+        vocalPlayer = vp;
+        vp.start();
+        if (userPaused) vp.setPaused(true);
+        // Poll: mute the video only once processed PCM is audible;
+        // if nothing audible within 5s, switch to the equalizer path.
+        // Either way he never sits in silence.
+        final long deadline = System.currentTimeMillis() + 5000;
+        mainHandler.post(new Runnable() {
+            @Override public void run() {
+                if (gen != vocalWatchdogGen || !noMusicOn || !playerActive) return;
+                if (vp.audible) {
+                    if (nativeMp != null) {
+                        try { nativeMp.setVolume(0f, 0f); } catch (Exception ignored) {}
+                    }
+                    return;
+                }
+                if (System.currentTimeMillis() > deadline && !userPaused) {
+                    fallbackNoMusic();
+                    return;
+                }
+                mainHandler.postDelayed(this, 400);
+            }
+        });
+    }
+
+    // Decode path failed/silent: restore normal sound shaped by the
+    // voice equalizer so music is reduced but voice is always audible.
+    void fallbackNoMusic() {
+        vocalWatchdogGen++;
+        vocalDecodeActive = false;
+        stopVocalPlayer();
+        if (nativeMp != null) {
+            try { nativeMp.setVolume(1f, 1f); } catch (Exception ignored) {}
+        }
+        if (applyVocalEq()) {
+            Toast.makeText(this, "تقليل الموسيقى شغال بوضع الصوت الواضح",
+                    Toast.LENGTH_SHORT).show();
+        } else {
+            noMusicOn = false;
+            refreshToggleChips();
+            Toast.makeText(this, "تقليل الموسيقى ما نفعش في الفيديو ده، رجعنا الصوت العادي",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    void stopVocalPlayer() {
+        if (vocalPlayer != null) {
+            vocalPlayer.stop();
+            vocalPlayer = null;
+        }
+    }
+
+    static class VocalFilterPlayer {
+        final String url;
+        final int startMs;
+        final Runnable onError;
+        volatile boolean stopped = false;
+        volatile boolean paused = false;
+        volatile boolean audible = false;
+        volatile boolean readySignalled = false;
+        Runnable onReady;
+        final java.util.concurrent.CountDownLatch readyLatch =
+                new java.util.concurrent.CountDownLatch(1);
+        Thread thread;
+        AudioTrack track;
+
+        VocalFilterPlayer(String url, int startMs, Runnable onError) {
+            this.url = url; this.startMs = startMs; this.onError = onError;
+        }
+        void setPaused(boolean p) {
+            paused = p;
+            try {
+                if (track != null) {
+                    if (p) track.pause();
+                    // Never start before the ready latch: the video
+                    // must be muted first (v3.0 single-source rule).
+                    else if (readySignalled) track.play();
+                }
+            } catch (Exception ignored) {}
+        }
+        void stop() {
+            stopped = true;
+            readyLatch.countDown();
+            // Synchronous silence: pause+flush+stop+release now, so
+            // buffered PCM cannot overlap the next source.
+            try {
+                if (track != null) {
+                    track.pause(); track.flush(); track.stop();
+                    track.release(); track = null;
+                }
+            } catch (Exception ignored) {}
+            if (thread != null) thread.interrupt();
+        }
+        void start() {
+            thread = new Thread(this::run, "vocal-filter");
+            thread.setDaemon(true);
+            thread.start();
+        }
+        void run() {
+            MediaExtractor extractor = new MediaExtractor();
+            MediaCodec codec = null;
+            boolean failed = false;
+            try {
+                // googlevideo can reject header-less extractor requests;
+                // present the same UA family that obtained the stream.
+                java.util.Map<String, String> headers = new java.util.HashMap<>();
+                headers.put("User-Agent",
+                    "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)");
+                headers.put("Referer", "https://www.youtube.com/");
+                extractor.setDataSource(url, headers);
+                int audioTrack = -1;
+                MediaFormat format = null;
+                for (int i = 0; i < extractor.getTrackCount(); i++) {
+                    MediaFormat f = extractor.getTrackFormat(i);
+                    String mime = f.getString(MediaFormat.KEY_MIME);
+                    if (mime != null && mime.startsWith("audio/")) {
+                        audioTrack = i; format = f; break;
+                    }
+                }
+                if (audioTrack < 0 || format == null) { failed = true; return; }
+                extractor.selectTrack(audioTrack);
+                if (startMs > 0) {
+                    extractor.seekTo(startMs * 1000L,
+                            MediaExtractor.SEEK_TO_CLOSEST_SYNC);
+                }
+                int sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                int channels = format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)
+                        ? format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : 2;
+                String mime = format.getString(MediaFormat.KEY_MIME);
+                codec = MediaCodec.createDecoderByType(mime);
+                codec.configure(format, null, null, 0);
+                codec.start();
+                int channelMask = channels >= 2
+                        ? AudioFormat.CHANNEL_OUT_STEREO
+                        : AudioFormat.CHANNEL_OUT_MONO;
+                int minBuf = AudioTrack.getMinBufferSize(sampleRate, channelMask,
+                        AudioFormat.ENCODING_PCM_16BIT);
+                track = new AudioTrack.Builder()
+                        .setAudioAttributes(new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build())
+                        .setAudioFormat(new AudioFormat.Builder()
+                                .setSampleRate(sampleRate)
+                                .setChannelMask(channelMask)
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .build())
+                        .setBufferSizeInBytes(Math.max(minBuf, sampleRate))
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                        .build();
+                if (stopped) return;
+                // Wait until main thread muted the video (or timeout)
+                // before any processed PCM becomes audible.
+                if (onReady != null) {
+                    onReady.run();
+                    readyLatch.await(2, java.util.concurrent.TimeUnit.SECONDS);
+                }
+                readySignalled = true;
+                if (stopped) return;
+                if (!paused && track != null) track.play();
+                MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+                boolean inputDone = false;
+                while (!stopped) {
+                    if (paused) { Thread.sleep(80); continue; }
+                    if (!inputDone) {
+                        int inIdx = codec.dequeueInputBuffer(10000);
+                        if (inIdx >= 0) {
+                            ByteBuffer inBuf = codec.getInputBuffer(inIdx);
+                            int size = extractor.readSampleData(inBuf, 0);
+                            if (size < 0) {
+                                codec.queueInputBuffer(inIdx, 0, 0, 0,
+                                        MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                                inputDone = true;
+                            } else {
+                                codec.queueInputBuffer(inIdx, 0, size,
+                                        extractor.getSampleTime(), 0);
+                                extractor.advance();
+                            }
+                        }
+                    }
+                    int outIdx = codec.dequeueOutputBuffer(info, 10000);
+                    if (outIdx >= 0) {
+                        ByteBuffer outBuf = codec.getOutputBuffer(outIdx);
+                        byte[] pcm = new byte[info.size];
+                        outBuf.position(info.offset);
+                        outBuf.get(pcm, 0, info.size);
+                        if (channels >= 2) processMidSide(pcm);
+                        if (!stopped && !paused && track != null) {
+                            int written = track.write(pcm, 0, pcm.length);
+                            if (written > 0) {
+                                // Confirm non-silent PCM actually played.
+                                for (int i = 1; i < pcm.length; i += 2) {
+                                    if (pcm[i] != 0) { audible = true; break; }
+                                }
+                            }
+                        }
+                        codec.releaseOutputBuffer(outIdx, false);
+                        if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;
+                    } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        // Keep initial AudioTrack config; AAC output format
+                        // matches the track format in practice.
+                    }
+                }
+            } catch (Exception e) {
+                if (!stopped) failed = true;
+            } finally {
+                try { if (codec != null) { codec.stop(); codec.release(); } }
+                catch (Exception ignored) {}
+                try { extractor.release(); } catch (Exception ignored) {}
+                try { if (track != null) { track.stop(); track.release(); } }
+                catch (Exception ignored) {}
+                track = null;
+                if (failed && !stopped && onError != null) onError.run();
+            }
+        }
+        // Keep centre (voice), attenuate stereo side (music) to 12%.
+        static void processMidSide(byte[] pcm) {
+            for (int i = 0; i + 3 < pcm.length; i += 4) {
+                int l = (short) ((pcm[i] & 0xff) | (pcm[i + 1] << 8));
+                int r = (short) ((pcm[i + 2] & 0xff) | (pcm[i + 3] << 8));
+                int mid = (l + r) / 2;
+                int side = (l - r) / 2;
+                int nl = clamp(mid + (int) (side * 0.12));
+                int nr = clamp(mid - (int) (side * 0.12));
+                pcm[i] = (byte) (nl & 0xff);
+                pcm[i + 1] = (byte) ((nl >> 8) & 0xff);
+                pcm[i + 2] = (byte) (nr & 0xff);
+                pcm[i + 3] = (byte) ((nr >> 8) & 0xff);
+            }
+        }
+        static int clamp(int v) {
+            return Math.max(-32768, Math.min(32767, v));
+        }
+    }
+
+    void setStreamUri(String url) {
+        if (videoView == null || url == null || url.isEmpty())
+            throw new IllegalStateException("no stream");
+        // googlevideo segment URLs can reject unknown user agents;
+        // present the same UA family that obtained the stream.
+        java.util.Map<String, String> headers = new java.util.HashMap<>();
+        headers.put("User-Agent",
+                "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)");
+        headers.put("Referer", "https://www.youtube.com/");
+        videoView.setVideoURI(Uri.parse(url), headers);
+    }
+
+    // Validate a candidate before handing it to VideoView: HLS variant
+    // playlists must fetch as #EXTM3U with a fetchable first segment;
+    // direct mp4 must answer a range request. Mimic a plain player UA.
+    boolean validateStreamUrl(String url) {
+        try {
+            HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(5000); conn.setReadTimeout(5000);
+            conn.setRequestProperty("User-Agent",
+                    "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)");
+            boolean isHls = url.contains("hls_playlist") || url.contains("hls_variant")
+                    || url.contains(".m3u8") || url.contains("/manifest/");
+            if (!isHls) conn.setRequestProperty("Range", "bytes=0-1023");
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 400) { conn.disconnect(); return false; }
+            InputStream in = conn.getInputStream();
+            byte[] buf = new byte[8192];
+            int n = in.read(buf);
+            in.close(); conn.disconnect();
+            if (n <= 0) return false;
+            if (isHls) {
+                String head = new String(buf, 0, n, "UTF-8");
+                if (!head.contains("#EXTM3U")) return false;
+                // Also check the first segment is fetchable when visible.
+                for (String line : head.split("\\n")) {
+                    line = line.trim();
+                    if (line.startsWith("http")) {
+                        HttpURLConnection seg = (HttpURLConnection)
+                                new URL(line).openConnection();
+                        seg.setConnectTimeout(5000); seg.setReadTimeout(5000);
+                        seg.setRequestProperty("User-Agent",
+                                "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)");
+                        seg.setRequestProperty("Range", "bytes=0-1023");
+                        int sc = seg.getResponseCode();
+                        seg.disconnect();
+                        return sc >= 200 && sc < 400;
+                    }
+                }
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    // ---------- stream extraction (InnerTube) ----------
+    // Tries several client contexts; returns an HLS manifest URL or a
+    // progressive mp4 URL, or null. Also captures playback/watchtime
+    // tracking URLs so a signed-in view can register in history.
+    // Returns candidate stream URLs in preference order. For HLS we do
+    // NOT hand VideoView the master manifest: videos with subtitle
+    // renditions (e.g. أسماء الله الحسنى) make Android's MediaPlayer
+    // HLS parser fail on the master playlist (SUBTITLES="vtt" +
+    // timedtext EXT-X-MEDIA entries), which caused the web fallback.
+    // Instead we parse the master ourselves and return direct variant
+    // playlist URLs (360p first, then 480p, 240p), which are clean
+    // muxed VOD playlists. Progressive mp4 and the raw master are kept
+    // as later candidates.
+    List<String> extractStreamCandidates(String videoId) {
+        CachedStream cached = streamCache.get(videoId);
+        if (cached != null && System.currentTimeMillis() - cached.at < 3L * 3600 * 1000
+                && !cached.candidates.isEmpty()) {
+            audioOnlyUrl = cached.audio;
+            audioOnlyUrlLow = cached.audioLow;
+            hlsAudioUrl = cached.hlsAudio;
+            trackingPlaybackUrl = cached.pb;
+            trackingWatchtimeUrl = cached.wt;
+            if (cached.qualities != null) {
+                qualityUrls = new LinkedHashMap<>(cached.qualities);
+                availableQualities = new ArrayList<>(qualityUrls.keySet());
+                currentQuality = preferredQuality(availableQualities);
+            }
+            if (cached.author != null && !cached.author.isEmpty()) {
+                onChannelKnown(videoId, cached.author, cached.channelId);
+            }
+            return new ArrayList<>(cached.candidates);
+        }
+        List<String> out = new ArrayList<>();
+        lastExtractError = "";
+        String[][] clients = {
+            // name, version, userAgent, clientId, extraJson
+            {"IOS_PRODUCER", "0.147.945",
+             "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+             "92", "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\""},
+            {"ANDROID_VR", "1.60.19",
+             "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+             "28", "\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\",\"androidSdkVersion\":32,\"osName\":\"Android\",\"osVersion\":\"12L\""},
+            {"IOS", "21.26.4",
+             "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+             "5", "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\""},
+            {"ANDROID", "21.26.364",
+             "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
+             "3", "\"androidSdkVersion\":30,\"osName\":\"Android\",\"osVersion\":\"11\""},
+            {"IOS_PRODUCER", "0.147.902",
+             "com.google.ios.youtubeproducer/0.147.902 (iPhone15,3; U; CPU iOS 17_5_1 like Mac OS X;)",
+             "92", "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone15,3\",\"osName\":\"iPhone\",\"osVersion\":\"17.5.1.21F90\""},
+            {"ANDROID_VR", "1.61.48",
+             "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+             "28", "\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\",\"androidSdkVersion\":32,\"osName\":\"Android\",\"osVersion\":\"12L\""},
+            {"IOS", "20.11.6",
+             "com.google.ios.youtube/20.11.6 (iPhone15,3; U; CPU iOS 17_5_1 like Mac OS X;)",
+             "5", "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone15,3\",\"osName\":\"iPhone\",\"osVersion\":\"17.5.1.21F90\""},
+        };
+        // Signed-in cookies sometimes trigger bot-checks on some clients
+        // and help on others, so try every client both ways. Collect
+        // candidates from all of them (validated), not just the first.
+        boolean[] authModes = {true, false};
+        for (int attempt = 0; attempt < 2 && out.isEmpty(); attempt++) {
+            if (attempt > 0) {
+                try { Thread.sleep(800L); } catch (Exception ignored) {}
+            }
+            for (String[] c : clients) {
+                for (boolean useAuth : authModes) {
+                    if (!out.isEmpty()) break;
+                    try {
+                        JSONObject resp = innertubePlayer(videoId, c, useAuth);
+                        if (resp == null) continue;
+                        JSONObject ps = resp.optJSONObject("playabilityStatus");
+                        String status = ps == null ? "?" : ps.optString("status");
+                        if (!"OK".equals(status)) {
+                            lastExtractError = c[0] + ": " + status;
+                            continue;
+                        }
+                        JSONObject vd = resp.optJSONObject("videoDetails");
+                        if (vd != null) {
+                            onChannelKnown(videoId, vd.optString("author", ""),
+                                    vd.optString("channelId", ""));
+                        }
+                        JSONObject sd = resp.optJSONObject("streamingData");
+                        if (sd == null) {
+                            lastExtractError = c[0] + ": no streamingData";
+                            continue;
+                        }
+                        JSONArray adaptive = sd.optJSONArray("adaptiveFormats");
+                        if (adaptive != null && audioOnlyUrl == null) {
+                            String a140 = null, a139 = null, aAny = null;
+                            for (int i = 0; i < adaptive.length(); i++) {
+                                JSONObject f = adaptive.getJSONObject(i);
+                                String fu = f.optString("url", "");
+                                if (fu.isEmpty()) continue;
+                                if (!f.optString("mimeType", "").startsWith("audio/mp4")) continue;
+                                int itag = f.optInt("itag");
+                                if (itag == 140) a140 = fu;
+                                else if (itag == 139) a139 = fu;
+                                else if (aAny == null) aAny = fu;
+                            }
+                            audioOnlyUrl = a140 != null ? a140
+                                    : (a139 != null ? a139 : aAny);
+                            // Background prefers the lightest stream
+                            // (139) so it never stutters on weak net.
+                            audioOnlyUrlLow = a139 != null ? a139
+                                    : (a140 != null ? a140 : aAny);
+                        }
+                        // Light but safe first: progressive mp4 itag 18
+                        // (360p single file), then HLS AAC-LC variants
+                        // (360p/240p; HE-AAC variants filtered out after
+                        // the v1.7 exit-on-open), heavier as fallbacks.
+                        // No pre-validation: it delayed start by seconds;
+                        // the player's error listener advances candidates.
+                        List<String> found = new ArrayList<>();
+                        String hls = sd.optString("hlsManifestUrl", "");
+                        Map<Integer, String> qmap = hls.isEmpty()
+                                ? new LinkedHashMap<>()
+                                : hlsQualityManifests(hls, c[2]);
+                        String f22 = null, f18 = null, fAny = null;
+                        JSONArray formats = sd.optJSONArray("formats");
+                        if (formats != null) {
+                            for (int i = 0; i < formats.length(); i++) {
+                                JSONObject f = formats.getJSONObject(i);
+                                String fu = f.optString("url", "");
+                                if (fu.isEmpty()) continue;
+                                int itag = f.optInt("itag");
+                                if (itag == 22) f22 = fu;
+                                else if (itag == 18) f18 = fu;
+                                else if (fAny == null && f.optString("mimeType", "")
+                                        .startsWith("video/mp4")) fAny = fu;
+                            }
+                        }
+                        // Muxed quality manifests first (sound guaranteed
+                        // via the audio rendition in the cleaned master),
+                        // starting at his remembered quality. Progressive
+                        // mp4 (also muxed) next, raw master last. Bare
+                        // variant playlists are NEVER candidates: they
+                        // are video-only and play silent.
+                        if (!qmap.isEmpty()) {
+                            qualityUrls = new LinkedHashMap<>(qmap);
+                            availableQualities = new ArrayList<>(qmap.keySet());
+                            currentQuality = preferredQuality(availableQualities);
+                            for (int h : qualityOrder(availableQualities)) {
+                                found.add(qmap.get(h));
+                            }
+                        }
+                        if (f18 != null) found.add(f18);
+                        if (fAny != null) found.add(fAny);
+                        if (f22 != null) found.add(f22);
+                        if (!hls.isEmpty()) found.add(hls);
+                        // Minimal validation of the first candidate only
+                        // (fetchable playlist/segment) to avoid handing
+                        // VideoView a dead URL, without v1.6's slow
+                        // validate-everything delay. If it fails, drop it.
+                        if (!found.isEmpty() && !validateStreamUrl(found.get(0))) {
+                            found.remove(0);
+                        }
+                        boolean anyValid = !found.isEmpty();
+                        for (String u : found) {
+                            if (!out.contains(u)) out.add(u);
+                            if (out.size() >= 10) break;
+                        }
+                        if (anyValid) {
+                            JSONObject tracking = resp.optJSONObject("playbackTracking");
+                            if (tracking != null) {
+                                JSONObject pb = tracking.optJSONObject("videostatsPlaybackUrl");
+                                if (pb != null) trackingPlaybackUrl = pb.optString("baseUrl", null);
+                                JSONObject wt = tracking.optJSONObject("videostatsWatchtimeUrl");
+                                if (wt != null) trackingWatchtimeUrl = wt.optString("baseUrl", null);
+                            }
+                        }
+                        if (!out.isEmpty()) {
+                            CachedStream cs = new CachedStream();
+                            cs.candidates = new ArrayList<>(out);
+                            cs.qualities = new LinkedHashMap<>(qualityUrls);
+                            cs.audio = audioOnlyUrl;
+                            cs.audioLow = audioOnlyUrlLow;
+                            cs.hlsAudio = hlsAudioUrl;
+                            cs.pb = trackingPlaybackUrl;
+                            cs.wt = trackingWatchtimeUrl;
+                            cs.author = channelName;
+                            cs.channelId = channelId;
+                            cs.at = System.currentTimeMillis();
+                            streamCache.put(videoId, cs);
+                            return out;
+                        }
+                    } catch (Exception e) {
+                        lastExtractError = c[0] + ": " + e.getClass().getSimpleName();
+                    }
+                }
+            }
+        }
+        if (out.isEmpty() && lastExtractError.isEmpty()) {
+            lastExtractError = "no stream";
+        }
+        return out;
+    }
+
+    int preferredQuality(List<Integer> heights) {
+        if (heights == null || heights.isEmpty()) return 0;
+        int want = prefs != null ? prefs.getInt("quality", 360) : 360;
+        if (heights.contains(want)) return want;
+        int[] pref = {360, 240, 480, 144, 720, 1080};
+        for (int h : pref) if (heights.contains(h)) return h;
+        return heights.get(0);
+    }
+
+    // Candidate order: his quality first, then nearest lighter ones
+    // (smooth on his phone), then heavier fallbacks.
+    List<Integer> qualityOrder(List<Integer> heights) {
+        List<Integer> order = new ArrayList<>();
+        int first = preferredQuality(heights);
+        if (first > 0) order.add(first);
+        int[] pref = {360, 240, 480, 144, 720, 1080, 2160};
+        for (int h : pref) {
+            if (heights.contains(h) && !order.contains(h)) order.add(h);
+        }
+        for (int h : heights) if (!order.contains(h)) order.add(h);
+        return order;
+    }
+
+    static String hlsAttr(String line, String name) {
+        String key = name + "=\"";
+        int i = line.indexOf(key);
+        if (i < 0) {
+            key = name + "=";
+            i = line.indexOf(key);
+            if (i < 0) return null;
+            String rest = line.substring(i + key.length());
+            int comma = rest.indexOf(',');
+            return (comma >= 0 ? rest.substring(0, comma) : rest).trim();
+        }
+        int j = line.indexOf('"', i + key.length());
+        return j > i ? line.substring(i + key.length(), j) : null;
+    }
+
+    // Parse YouTube's HLS master and build, per quality height, a
+    // cleaned single-variant master manifest served from localhost.
+    // Why: each variant playlist is VIDEO-ONLY; audio is a separate
+    // EXT-X-MEDIA rendition (AUDIO="234", AAC-LC itag 140) that only
+    // the master references, so a bare variant URL plays silent
+    // (v1.6-v1.8 bug). The raw master has sound but its SUBTITLES="vtt"
+    // timedtext renditions break Android's HLS parser on some videos
+    // (أسماء الله الحسنى). The cleaned master keeps exactly one
+    // AAC-LC variant + its audio rendition and drops subtitles, so
+    // VideoView gets muxed sound at exactly the chosen quality.
+    // HE-AAC (mp4a.40.5, AUDIO="233") variants are excluded: they
+    // were implicated in the v1.7 exit-on-open.
+    Map<Integer, String> hlsQualityManifests(String masterUrl, String ua) {
+        Map<Integer, String> result = new LinkedHashMap<>();
+        try {
+            HttpURLConnection conn = (HttpURLConnection) new URL(masterUrl).openConnection();
+            conn.setConnectTimeout(8000); conn.setReadTimeout(8000);
+            conn.setRequestProperty("User-Agent", ua);
+            InputStream in = conn.getInputStream();
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            byte[] b = new byte[16384]; int n;
+            while ((n = in.read(b)) > 0) buf.write(b, 0, n);
+            in.close(); conn.disconnect();
+            String[] lines = buf.toString("UTF-8").split("\\n");
+            Map<String, String> audioRenditions = new HashMap<>();
+            for (String raw : lines) {
+                String line = raw.trim();
+                if (line.startsWith("#EXT-X-MEDIA")
+                        && "AUDIO".equals(hlsAttr(line, "TYPE"))) {
+                    String gid = hlsAttr(line, "GROUP-ID");
+                    if (gid != null) audioRenditions.put(gid, line);
+                }
+            }
+            for (int i = 0; i + 1 < lines.length; i++) {
+                String line = lines[i].trim();
+                if (!line.startsWith("#EXT-X-STREAM-INF")) continue;
+                String url = lines[i + 1].trim();
+                if (!url.startsWith("http")) continue;
+                String codecs = hlsAttr(line, "CODECS");
+                // Only variants whose CODECS include AAC-LC audio.
+                if (codecs == null || !codecs.contains("mp4a.40.2")) continue;
+                if (codecs.contains("mp4a.40.5")) continue;
+                String audioGroup = hlsAttr(line, "AUDIO");
+                if (audioGroup == null
+                        || !audioRenditions.containsKey(audioGroup)) continue;
+                // v3.1: remember the AAC-LC audio rendition playlist
+                // itself; background playback can stream audio only
+                // even when no adaptive itag 139/140 was returned.
+                if (hlsAudioUrl == null) {
+                    String aUri = hlsAttr(audioRenditions.get(audioGroup), "URI");
+                    if (aUri != null && aUri.startsWith("http")) {
+                        hlsAudioUrl = aUri;
+                    }
+                }
+                int height = 0;
+                String res = hlsAttr(line, "RESOLUTION");
+                if (res != null && res.contains("x")) {
+                    try {
+                        height = Integer.parseInt(
+                                res.substring(res.indexOf('x') + 1).trim());
+                    } catch (Exception ignored) {}
+                }
+                if (height <= 0 || result.containsKey(height)) continue;
+                String streamInf = line
+                        .replaceAll(",SUBTITLES=\"[^\"]*\"", "")
+                        .replaceAll(",CLOSED-CAPTIONS=[^,]*", "");
+                String cleaned = "#EXTM3U\n#EXT-X-VERSION:3\n"
+                        + "#EXT-X-INDEPENDENT-SEGMENTS\n"
+                        + audioRenditions.get(audioGroup) + "\n"
+                        + streamInf + "\n" + url + "\n";
+                String local = serveManifest(cleaned);
+                if (local != null) result.put(height, local);
+            }
+        } catch (Exception ignored) {}
+        // Present heights ascending for the picker.
+        List<Integer> heights = new ArrayList<>(result.keySet());
+        Collections.sort(heights);
+        Map<Integer, String> sorted = new LinkedHashMap<>();
+        for (int h : heights) sorted.put(h, result.get(h));
+        return sorted;
+    }
+
+    String serveManifest(String content) {
+        try {
+            ensureManifestServer();
+            if (manifestPort <= 0) return null;
+            String path;
+            synchronized (MainActivity.class) {
+                path = "/m/" + (++manifestSeq) + ".m3u8";
+            }
+            manifestStore.put(path, content.getBytes("UTF-8"));
+            return "http://127.0.0.1:" + manifestPort + path;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static synchronized void ensureManifestServer() throws Exception {
+        if (manifestServer != null && !manifestServer.isClosed()) return;
+        manifestServer = new ServerSocket(0, 50,
+                java.net.InetAddress.getByName("127.0.0.1"));
+        manifestPort = manifestServer.getLocalPort();
+        Thread t = new Thread(() -> {
+            while (manifestServer != null && !manifestServer.isClosed()) {
+                Socket sock = null;
+                try {
+                    sock = manifestServer.accept();
+                    BufferedReader rd = new BufferedReader(
+                            new InputStreamReader(sock.getInputStream(), "UTF-8"));
+                    String req = rd.readLine();
+                    String path = null;
+                    if (req != null) {
+                        String[] parts = req.split(" ");
+                        if (parts.length >= 2) path = parts[1];
+                    }
+                    byte[] body = path != null ? manifestStore.get(path) : null;
+                    OutputStream os = sock.getOutputStream();
+                    if (body == null) {
+                        os.write(("HTTP/1.1 404 Not Found\r\n"
+                                + "Content-Length: 0\r\n\r\n").getBytes("UTF-8"));
+                    } else {
+                        os.write(("HTTP/1.1 200 OK\r\n"
+                                + "Content-Type: application/vnd.apple.mpegurl\r\n"
+                                + "Content-Length: " + body.length + "\r\n"
+                                + "Connection: close\r\n\r\n").getBytes("UTF-8"));
+                        os.write(body);
+                    }
+                    os.flush();
+                } catch (Exception ignored) {
+                } finally {
+                    try { if (sock != null) sock.close(); } catch (Exception ignored) {}
+                }
+            }
+        });
+        t.setDaemon(true);
+        t.start();
+    }
+
+    // ---------- «الجودة» quality picker ----------
+    void showQualityPicker(final Playlist p, final Video v) {
+        if (availableQualities.isEmpty() || qualityUrls.isEmpty()) {
+            Toast.makeText(this, "الجودات لسه بتتجهز، جرّب بعد ما الفيديو يشتغل",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        final List<Integer> heights = new ArrayList<>(availableQualities);
+        Collections.sort(heights);
+        String[] items = new String[heights.size()];
+        int checked = -1;
+        for (int i = 0; i < heights.size(); i++) {
+            items[i] = heights.get(i) + "p"
+                    + (heights.get(i) == currentQuality ? "  ✓" : "");
+            if (heights.get(i) == currentQuality) checked = i;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("اختار الجودة")
+                .setSingleChoiceItems(items, checked, (dialog, which) -> {
+                    dialog.dismiss();
+                    switchQuality(p, v, heights.get(which));
+                })
+                .setNegativeButton("إلغاء", null)
+                .show();
+    }
+
+    void switchQuality(final Playlist p, final Video v, int height) {
+        String url = qualityUrls.get(height);
+        if (url == null || videoView == null) return;
+        if (height == currentQuality && videoView.isPlaying()) {
+            Toast.makeText(this, "إنت على " + height + "p أصلًا",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        prefs.edit().putInt("quality", height).apply();
+        currentQuality = height;
+        if (qualityBtn != null) qualityBtn.setText("الجودة: " + height + "p");
+        // Keep his place: onPrepared seeks back to resumePosMs.
+        saveCurrentPosition();
+        try { resumePosMs = videoView.getCurrentPosition(); }
+        catch (Exception ignored) { resumePosMs = 0; }
+        if (resumePosMs < 5000) {
+            int keep = pendingResumeMs > 0 ? pendingResumeMs
+                    : prefs.getInt("pos_" + v.ytId, 0);
+            if (keep >= 5000) resumePosMs = keep;
+        }
+        int idx = streamCandidates.indexOf(url);
+        if (idx >= 0) streamCandidateIdx = idx;
+        try {
+            setStreamUri(url);
+            videoView.requestFocus();
+            Toast.makeText(this, "بنبدّل لجودة " + height + "p",
+                    Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "ما عرفناش نبدّل الجودة، الفيديو زي ما هو",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    // ---------- «تلخيص الفيديو» summarize ----------
+    // Fetches the video's captions (InnerTube timedtext via the IOS /
+    // ANDROID clients, which expose captionTracks) and shows an
+    // extractive summary: the key sentences scored by word frequency.
+    // If the video has no captions, falls back to sharing the video
+    // to لولو on WhatsApp with «لولو لخصيلي الفيديو ده».
+    void summarizeVideo(final Video v) {
+        Toast.makeText(this, "بنجهز التلخيص...", Toast.LENGTH_SHORT).show();
+        netPool.execute(() -> {
+            String summary = null;
+            try { summary = fetchCaptionSummary(v.ytId); }
+            catch (Exception ignored) {}
+            final String result = summary;
+            mainHandler.post(() -> {
+                if (result != null && !result.trim().isEmpty()) {
+                    new AlertDialog.Builder(this)
+                            .setTitle("تلخيص الفيديو")
+                            .setMessage(result)
+                            .setPositiveButton("ابعت للولو", (d, w) -> shareToLolo(v))
+                            .setNegativeButton("قفل", null)
+                            .show();
+                } else {
+                    Toast.makeText(this,
+                            "الفيديو ده مالوش ترجمة جاهزة، ابعته للولو تلخصهولك",
+                            Toast.LENGTH_LONG).show();
+                    shareToLolo(v);
+                }
+            });
+        });
+    }
+
+    void shareToLolo(Video v) {
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_TEXT, "لولو لخصيلي الفيديو ده\n"
+                    + v.title + "\nhttps://youtu.be/" + v.ytId);
+            suppressBgOnce = true;
+            startActivity(Intent.createChooser(send, "ابعت للولو"));
+        } catch (Exception e) {
+            Toast.makeText(this, "ما عرفناش نفتح المشاركة", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    String fetchCaptionSummary(String videoId) throws Exception {
+        String[][] capClients = {
+            {"IOS", "21.26.4",
+             "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+             "5", "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\""},
+            {"ANDROID", "21.26.364",
+             "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
+             "3", "\"androidSdkVersion\":30,\"osName\":\"Android\",\"osVersion\":\"11\""},
+        };
+        JSONArray tracks = null;
+        String usedUa = capClients[0][2];
+        for (String[] c : capClients) {
+            for (boolean useAuth : new boolean[]{false, true}) {
+                try {
+                    JSONObject resp = innertubePlayer(videoId, c, useAuth);
+                    JSONObject caps = resp == null ? null
+                            : resp.optJSONObject("captions");
+                    JSONObject renderer = caps == null ? null
+                            : caps.optJSONObject("playerCaptionsTracklistRenderer");
+                    JSONArray t = renderer == null ? null
+                            : renderer.optJSONArray("captionTracks");
+                    if (t != null && t.length() > 0) {
+                        tracks = t; usedUa = c[2]; break;
+                    }
+                } catch (Exception ignored) {}
+            }
+            if (tracks != null) break;
+        }
+        if (tracks == null) return null;
+        // Prefer Arabic manual, then Arabic auto, then English, then any.
+        JSONObject best = null;
+        int bestScore = -1;
+        for (int i = 0; i < tracks.length(); i++) {
+            JSONObject t = tracks.getJSONObject(i);
+            String lang = t.optString("languageCode", "");
+            boolean asr = "asr".equals(t.optString("kind", ""));
+            int score = lang.startsWith("ar") ? (asr ? 3 : 4)
+                    : (lang.startsWith("en") ? 2 : 1);
+            if (score > bestScore) { bestScore = score; best = t; }
+        }
+        if (best == null) return null;
+        String base = best.optString("baseUrl", "");
+        if (base.isEmpty()) return null;
+        String url = base + (base.contains("?") ? "&" : "?") + "fmt=json3";
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        conn.setConnectTimeout(8000); conn.setReadTimeout(8000);
+        conn.setRequestProperty("User-Agent", usedUa);
+        InputStream in = conn.getInputStream();
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        byte[] b = new byte[16384]; int n;
+        while ((n = in.read(b)) > 0) buf.write(b, 0, n);
+        in.close(); conn.disconnect();
+        JSONObject json = new JSONObject(buf.toString("UTF-8"));
+        JSONArray events = json.optJSONArray("events");
+        if (events == null) return null;
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < events.length(); i++) {
+            JSONArray segs = events.getJSONObject(i).optJSONArray("segs");
+            if (segs == null) continue;
+            for (int j = 0; j < segs.length(); j++) {
+                String utf8 = segs.getJSONObject(j).optString("utf8", "");
+                if (!utf8.isEmpty()) text.append(utf8).append(' ');
+            }
+        }
+        return extractiveSummary(text.toString());
+    }
+
+    // Timed caption cues for the الترجمة overlay: same track choice
+    // as the summary (Arabic manual, Arabic auto, English, any).
+    // Returns parallel lists via captionTimes/captionTexts fields of
+    // a throwaway holder pattern: [times, texts] as Object[].
+    Object[] fetchCaptionCues(String videoId) throws Exception {
+        String[][] capClients = {
+            {"IOS", "21.26.4",
+             "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+             "5", "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\""},
+            {"ANDROID", "21.26.364",
+             "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
+             "3", "\"androidSdkVersion\":30,\"osName\":\"Android\",\"osVersion\":\"11\""},
+        };
+        JSONArray tracks = null;
+        String usedUa = capClients[0][2];
+        for (String[] c : capClients) {
+            for (boolean useAuth : new boolean[]{false, true}) {
+                try {
+                    JSONObject resp = innertubePlayer(videoId, c, useAuth);
+                    JSONObject caps = resp == null ? null
+                            : resp.optJSONObject("captions");
+                    JSONObject renderer = caps == null ? null
+                            : caps.optJSONObject("playerCaptionsTracklistRenderer");
+                    JSONArray t = renderer == null ? null
+                            : renderer.optJSONArray("captionTracks");
+                    if (t != null && t.length() > 0) {
+                        tracks = t; usedUa = c[2]; break;
+                    }
+                } catch (Exception ignored) {}
+            }
+            if (tracks != null) break;
+        }
+        if (tracks == null) return null;
+        JSONObject best = null;
+        int bestScore = -1;
+        for (int i = 0; i < tracks.length(); i++) {
+            JSONObject t = tracks.getJSONObject(i);
+            String lang = t.optString("languageCode", "");
+            boolean asr = "asr".equals(t.optString("kind", ""));
+            int score = lang.startsWith("ar") ? (asr ? 3 : 4)
+                    : (lang.startsWith("en") ? 2 : 1);
+            if (score > bestScore) { bestScore = score; best = t; }
+        }
+        if (best == null) return null;
+        String base = best.optString("baseUrl", "");
+        if (base.isEmpty()) return null;
+        String url = base + (base.contains("?") ? "&" : "?") + "fmt=json3";
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        conn.setConnectTimeout(8000); conn.setReadTimeout(8000);
+        conn.setRequestProperty("User-Agent", usedUa);
+        InputStream in = conn.getInputStream();
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        byte[] b = new byte[16384]; int n;
+        while ((n = in.read(b)) > 0) buf.write(b, 0, n);
+        in.close(); conn.disconnect();
+        JSONObject json = new JSONObject(buf.toString("UTF-8"));
+        JSONArray events = json.optJSONArray("events");
+        if (events == null) return null;
+        List<long[]> times = new ArrayList<>();
+        List<String> texts = new ArrayList<>();
+        for (int i = 0; i < events.length(); i++) {
+            JSONObject ev = events.getJSONObject(i);
+            JSONArray segs = ev.optJSONArray("segs");
+            if (segs == null) continue;
+            StringBuilder cue = new StringBuilder();
+            for (int j = 0; j < segs.length(); j++) {
+                cue.append(segs.getJSONObject(j).optString("utf8", ""));
+            }
+            String cueText = cue.toString().replace("\n", " ")
+                    .replaceAll("\\s+", " ").trim();
+            if (cueText.isEmpty()) continue;
+            long start = ev.optLong("tStartMs", -1);
+            long dur = ev.optLong("dDurationMs", 3000);
+            if (start < 0) continue;
+            times.add(new long[]{start, start + Math.max(dur, 800)});
+            texts.add(cueText);
+        }
+        if (times.isEmpty()) return null;
+        return new Object[]{times, texts};
+    }
+
+    // Rich structured extractive summary (v2.3): core idea, 8-12 key
+    // points covering the whole video in order (best sentence from
+    // each segment of the transcript), and practical steps when the
+    // video contains actionable advice. Extractive, not AI-written:
+    // sentences come from the captions themselves, cleaned of filler
+    // and repetition, so quality follows caption quality.
+    String cleanCaptionText(String raw) {
+        String text = raw.replaceAll("\\[[^\\]]*\\]", " ")
+                .replaceAll("\\([^)]*\\)", " ")
+                .replace(">>", " ")
+                .replaceAll("https?://\\S+", " ")
+                .replaceAll("\\s+", " ").trim();
+        Set<String> filler = new HashSet<>();
+        Collections.addAll(filler, "يعني", "طبعا", "طبعاً", "بص", "شوف",
+                "اه", "آه", "امم", "ممم", "كده", "كدا", "تمام", "ماشي",
+                "اوكي", "أوكي", "like", "um", "uh", "yeah", "okay");
+        StringBuilder out = new StringBuilder();
+        String prev = "";
+        for (String w : text.split(" ")) {
+            String bare = w.replaceAll("[^\\p{L}\\p{N}]", "");
+            if (filler.contains(bare)) continue;
+            if (bare.equals(prev) && bare.length() > 2) continue; // stutter
+            prev = bare;
+            out.append(w).append(' ');
+        }
+        return out.toString().replaceAll("\\s+", " ").trim();
+    }
+
+    Set<String> wordSet(String snt) {
+        Set<String> set = new HashSet<>();
+        for (String w : snt.toLowerCase(Locale.US).split("[^\\p{L}\\p{N}]+")) {
+            if (w.length() > 3) set.add(w);
+        }
+        return set;
+    }
+    boolean tooSimilar(String a, List<String> others) {
+        Set<String> wa = wordSet(a);
+        if (wa.isEmpty()) return true;
+        for (String o : others) {
+            Set<String> wo = wordSet(o);
+            int inter = 0;
+            for (String w : wa) if (wo.contains(w)) inter++;
+            double j = (double) inter / Math.max(1, Math.min(wa.size(), wo.size()));
+            if (j > 0.55) return true;
+        }
+        return false;
+    }
+
+    String extractiveSummary(String raw) {
+        String text = cleanCaptionText(raw);
+        if (text.length() < 80) return null;
+        List<String> sentences = new ArrayList<>();
+        for (String part : text.split("(?<=[.؟!])\\s+")) {
+            String snt = part.trim();
+            if (snt.length() >= 30 && snt.length() <= 340) sentences.add(snt);
+        }
+        if (sentences.size() < 10) {
+            // Auto-captions often lack punctuation: chunk by words.
+            sentences.clear();
+            String[] words = text.split(" ");
+            StringBuilder chunk = new StringBuilder();
+            int count = 0;
+            for (String w : words) {
+                chunk.append(w).append(' ');
+                if (++count >= 24) {
+                    sentences.add(chunk.toString().trim());
+                    chunk.setLength(0); count = 0;
+                }
+            }
+            if (chunk.length() > 50) sentences.add(chunk.toString().trim());
+        }
+        if (sentences.isEmpty()) return null;
+        Set<String> stop = new HashSet<>();
+        Collections.addAll(stop, "في", "من", "على", "إلى", "أن", "إن", "ما",
+                "لا", "هو", "هي", "ده", "دي", "اللي", "عشان", "بس",
+                "أو", "و", "ثم", "كان", "يكون", "مع", "عن", "بعد",
+                "قبل", "عند", "لما", "لو", "مش", "أنا", "إنت", "احنا",
+                "هذا", "هذه", "ذلك", "كل", "أي", "عندك", "عندنا", "the",
+                "and", "that", "this", "with", "for", "you", "are", "have",
+                "will", "your", "what", "when", "they", "them", "then");
+        Map<String, Integer> freq = new HashMap<>();
+        for (String w : text.toLowerCase(Locale.US).split("[^\\p{L}\\p{N}]+")) {
+            if (w.length() > 3 && !stop.contains(w)) {
+                Integer cur = freq.get(w);
+                freq.put(w, cur == null ? 1 : cur + 1);
+            }
+        }
+        String[] keyMarkers = {"المهم", "الأهم", "الأساسي", "الخلاصة",
+                "الفكرة", "النتيجة", "السبب", "لذلك", "بالتالي", "أولا",
+                "أولاً", "ثانيا", "ثانياً", "أخيرا", "أخيراً", "ركز",
+                "خلي بالك", "انتبه", "الحقيقة", "المشكلة", "الحل",
+                "important", "key", "result", "because", "finally"};
+        String[] actionMarkers = {"لازم", "يجب", "ابدأ", "ابدأ", "حاول",
+                "اعمل", "ركز", "تجنب", "اكتب", "حدد", "قلل", "زود",
+                "مارس", "التزم", "خطوة", "خطوات", "طبق", "جرب", "امنع",
+                "وقف", "شيل", "حط", "خلي", "نظم", "خطط", "راجع",
+                "you should", "you need", "start", "try to", "avoid",
+                "make sure", "step"};
+        final double[] scores = new double[sentences.size()];
+        final boolean[] actionable = new boolean[sentences.size()];
+        for (int i = 0; i < sentences.size(); i++) {
+            String snt = sentences.get(i);
+            String low = snt.toLowerCase(Locale.US);
+            double sum = 0; int counted = 0;
+            for (String w : low.split("[^\\p{L}\\p{N}]+")) {
+                Integer f = freq.get(w);
+                if (f != null) { sum += Math.min(f, 12); counted++; }
+            }
+            double score = counted > 0 ? sum / counted : 0;
+            for (String m : keyMarkers) if (low.contains(m)) score += 1.2;
+            for (String m : actionMarkers) {
+                if (low.contains(m)) { score += 0.7; actionable[i] = true; }
+            }
+            if (i < 3) score += 0.6;
+            if (snt.length() > 260) score -= 0.8;
+            scores[i] = score;
+        }
+        // Core idea: strongest sentence in the first third.
+        int coreIdx = 0;
+        int firstThird = Math.max(1, sentences.size() / 3);
+        for (int i = 1; i < firstThird; i++) {
+            if (scores[i] > scores[coreIdx]) coreIdx = i;
+        }
+        // Key points: best sentence from each segment, in order.
+        int target = Math.max(4, Math.min(12, sentences.size()));
+        if (sentences.size() >= 24) target = Math.max(8, target);
+        List<String> points = new ArrayList<>();
+        List<Integer> pointIdx = new ArrayList<>();
+        for (int seg = 0; seg < target; seg++) {
+            int from = seg * sentences.size() / target;
+            int to = Math.max(from + 1, (seg + 1) * sentences.size() / target);
+            List<Integer> cand = new ArrayList<>();
+            for (int i = from; i < Math.min(to, sentences.size()); i++) {
+                if (i != coreIdx) cand.add(i);
+            }
+            Collections.sort(cand, (a, b2) -> Double.compare(scores[b2], scores[a]));
+            for (int i : cand) {
+                if (!tooSimilar(sentences.get(i), points)
+                        && !tooSimilar(sentences.get(i),
+                                Collections.singletonList(sentences.get(coreIdx)))) {
+                    points.add(sentences.get(i));
+                    pointIdx.add(i);
+                    break;
+                }
+            }
+        }
+        // Practical steps: actionable sentences, best first then order.
+        List<Integer> act = new ArrayList<>();
+        for (int i = 0; i < sentences.size(); i++) {
+            if (actionable[i] && i != coreIdx) act.add(i);
+        }
+        Collections.sort(act, (a, b2) -> Double.compare(scores[b2], scores[a]));
+        List<String> steps = new ArrayList<>();
+        List<Integer> stepIdx = new ArrayList<>();
+        for (int i : act) {
+            if (steps.size() >= 6) break;
+            if (!tooSimilar(sentences.get(i), steps)
+                    && !tooSimilar(sentences.get(i), points)) {
+                steps.add(sentences.get(i));
+                stepIdx.add(i);
+            }
+        }
+        if (steps.size() < 2) { steps.clear(); stepIdx.clear(); }
+        else {
+            List<Integer> order = new ArrayList<>();
+            for (int i = 0; i < steps.size(); i++) order.add(i);
+            Collections.sort(order, (a, b2) -> stepIdx.get(a) - stepIdx.get(b2));
+            List<String> sorted = new ArrayList<>();
+            for (int i : order) sorted.add(steps.get(i));
+            steps = sorted;
+        }
+        StringBuilder out = new StringBuilder();
+        out.append("الفكرة الأساسية:\n").append(trimPoint(sentences.get(coreIdx)));
+        out.append("\n\nأهم النقاط الجوهرية:\n");
+        for (int i = 0; i < points.size(); i++) {
+            out.append(i + 1).append(". ").append(trimPoint(points.get(i)))
+                    .append("\n");
+        }
+        if (!steps.isEmpty()) {
+            out.append("\nمهام وخطوات عملية:\n");
+            for (String st : steps) {
+                out.append("• ").append(trimPoint(st)).append("\n");
+            }
+        }
+        out.append("\n(من ترجمة الفيديو نفسه، ولو عايز تلخيص أعمق دوس «ابعت للولو»)");
+        return out.toString().trim();
+    }
+    String trimPoint(String snt) {
+        String t = snt.trim();
+        if (t.length() > 280) t = t.substring(0, 280).trim() + "…";
+        return t;
+    }
+
+    JSONObject innertubePlayer(String videoId, String[] c, boolean useAuth) throws Exception {
+        String body = "{\"context\":{\"client\":{\"clientName\":\"" + c[0]
+                + "\",\"clientVersion\":\"" + c[1] + "\",\"hl\":\"ar\",\"gl\":\"EG\""
+                + ",\"userAgent\":\"" + c[2] + "\"," + c[4]
+                + "}},\"videoId\":\"" + videoId
+                + "\",\"racyCheckOk\":true,\"contentCheckOk\":true}";
+        URL url = new URL("https://www.youtube.com/youtubei/v1/player"
+                + "?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8&prettyPrint=false");
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setRequestMethod("POST");
+        conn.setConnectTimeout(8000); conn.setReadTimeout(8000);
+        conn.setRequestProperty("Content-Type", "application/json");
+        conn.setRequestProperty("User-Agent", c[2]);
+        conn.setRequestProperty("X-YouTube-Client-Name", c[3]);
+        conn.setRequestProperty("X-YouTube-Client-Version", c[1]);
+        if (useAuth) addAuthHeaders(conn);
+        conn.setDoOutput(true);
+        OutputStream os = conn.getOutputStream();
+        os.write(body.getBytes("UTF-8")); os.close();
+        InputStream in = conn.getInputStream();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[16384]; int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        in.close(); conn.disconnect();
+        return new JSONObject(out.toString("UTF-8"));
+    }
+
+    // Attach the signed-in YouTube cookies (from the sign-in WebView) so
+    // playback counts toward his watch history. Password is never seen.
+    void addAuthHeaders(HttpURLConnection conn) {
+        try {
+            String cookies = CookieManager.getInstance().getCookie("https://www.youtube.com");
+            if (cookies == null || cookies.isEmpty()) return;
+            conn.setRequestProperty("Cookie", cookies);
+            String sapisid = null;
+            for (String part : cookies.split(";")) {
+                String kv = part.trim();
+                if (kv.startsWith("SAPISID=")) sapisid = kv.substring(8);
+                if (kv.startsWith("__Secure-3PAPISID=") && sapisid == null)
+                    sapisid = kv.substring(17);
+            }
+            if (sapisid != null) {
+                long ts = System.currentTimeMillis() / 1000;
+                MessageDigest md = MessageDigest.getInstance("SHA-1");
+                byte[] hash = md.digest((ts + " " + sapisid + " https://www.youtube.com")
+                        .getBytes("UTF-8"));
+                StringBuilder sb = new StringBuilder();
+                for (byte b : hash) sb.append(String.format(Locale.US, "%02x", b));
+                conn.setRequestProperty("Authorization", "SAPISIDHASH " + ts + "_" + sb);
+                conn.setRequestProperty("X-Origin", "https://www.youtube.com");
+            }
+        } catch (Exception ignored) {}
+    }
+
+    void fireTracking(final String baseUrl, final int positionSecs) {
+        if (baseUrl == null || baseUrl.isEmpty()) return;
+        netPool.execute(() -> {
+            try {
+                String u = baseUrl.replace("[VSS_CMT]", String.valueOf(positionSecs))
+                        .replace("[VSS_CONN]", "wifi");
+                if (u.contains("/api/stats/watchtime")) {
+                    u += "&st=" + Math.max(0, positionSecs - 30) + "&et=" + positionSecs
+                            + "&cmt=" + positionSecs + "&state=playing";
+                }
+                HttpURLConnection conn = (HttpURLConnection) new URL(u).openConnection();
+                conn.setConnectTimeout(5000); conn.setReadTimeout(5000);
+                conn.setRequestProperty("User-Agent", CHROME_UA);
+                addAuthHeaders(conn);
+                conn.getResponseCode();
+                conn.disconnect();
+            } catch (Exception ignored) {}
+        });
+    }
+
+    // ---------- fallback web player (v1.4 behaviour) ----------
+    void showWebPlayer(final Playlist p, final Video v) {
+        screen = 2; currentPlaylist = p; currentVideo = v;
+        stopNativePlayer();
+        LinearLayout col = column();
+        Button back = chipButton("\u2039  رجوع");
+        back.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+        back.setOnClickListener(view -> showPlaylist(p));
+        col.addView(back);
+        TextView title = tv(v.position + ". " + v.title, 17, TEXT, true);
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setPadding(0, dp(6), 0, dp(4));
+        col.addView(title);
+        TextView noteTop = tv("الفيديو ده اشتغل بالطريقة البديلة.", 13, MUTED, false);
+        noteTop.setPadding(0, 0, 0, dp(12));
+        col.addView(noteTop);
+
+        webView = new WebView(this);
+        webView.setBackgroundColor(Color.BLACK);
+        WebSettings s = webView.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        s.setSupportZoom(false);
+        s.setUserAgentString(CHROME_UA);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        cm.setAcceptThirdPartyCookies(webView, true);
+        webView.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                String host = req.getUrl().getHost();
+                if (host != null && (host.endsWith("youtube.com")
+                        || host.endsWith("youtube-nocookie.com")
+                        || host.endsWith("google.com") || host.endsWith("gstatic.com")
+                        || host.endsWith("googlevideo.com") || host.endsWith("ytimg.com")
+                        || host.endsWith("googleusercontent.com"))) {
+                    return false;
+                }
+                return true;
+            }
+            @Override public void onPageFinished(WebView view, String url) {
+                CookieManager.getInstance().flush();
+            }
+        });
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override public void onShowCustomView(View view, CustomViewCallback callback) {
+                customView = view; customCallback = callback;
+                rootFrame.addView(view, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+            @Override public void onHideCustomView() {
+                if (customView != null) rootFrame.removeView(customView);
+                customView = null;
+                if (customCallback != null) customCallback.onCustomViewHidden();
+                customCallback = null;
+            }
+        });
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        wlp.bottomMargin = dp(12);
+        col.addView(webView, wlp);
+        webView.loadUrl("https://m.youtube.com/watch?v=" + v.ytId);
+
+        Button doneBtn = goldButton(isDone(p, v) ? "✓ خلصته قبل كده" : "خلصت الفيديو ده");
+        doneBtn.setOnClickListener(view -> {
+            setDone(p, v, true);
+            Toast.makeText(this, "برافو عليك، اتعلّم عليه إنه خلص", Toast.LENGTH_SHORT).show();
+            showPlaylist(p);
+        });
+        col.addView(doneBtn);
+        Button gt = chipButton("افتح في GreenTuber");
+        gt.setTextColor(MUTED);
+        LinearLayout.LayoutParams gtLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
+        gtLp.gravity = Gravity.CENTER_HORIZONTAL;
+        gt.setLayoutParams(gtLp);
+        gt.setOnClickListener(view -> openGreenTuber(v));
+        col.addView(gt);
+        rootFrame.removeAllViews();
+        rootFrame.addView(col, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    // ---------- YouTube sign-in (optional, for watch history) ----------
+    void showSignIn() {
+        screen = 3;
+        destroyWebView();
+        LinearLayout col = column();
+        col.setPadding(dp(18), dp(20), dp(18), dp(20));
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.HORIZONTAL);
+        hero.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        hero.setGravity(Gravity.CENTER_VERTICAL);
+        hero.setBackground(gradientHero());
+        hero.setElevation(dp(6));
+        hero.setPadding(dp(18), dp(16), dp(18), dp(16));
+        TextView logo = tv("\u25B6", 24, BG, true);
+        logo.setGravity(Gravity.CENTER);
+        logo.setBackground(rounded(GOLD, GOLD, 0, 999));
+        hero.addView(logo, new LinearLayout.LayoutParams(dp(54), dp(54)));
+        LinearLayout heroTexts = new LinearLayout(this);
+        heroTexts.setOrientation(LinearLayout.VERTICAL);
+        heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        heroTexts.setPadding(dp(14), 0, 0, 0);
+        heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 5.2", 13, MUTED, false));
+        hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        heroLp.bottomMargin = dp(14);
+        hero.setLayoutParams(heroLp);
+        col.addView(hero);
+        Button back = darkButton("‹ رجوع");
+        back.setOnClickListener(view -> showHome());
+        col.addView(back);
+        TextView note = tv("سجّل دخولك بحساب يوتيوب بتاعك بنفسك مرة واحدة، وبعدها "
+                + "الفيديوهات اللي تشوفها جوّه التطبيق هتتحسب في سجل مشاهدات يوتيوب بتاعك.",
+                14, MUTED, false);
+        note.setPadding(0, dp(4), 0, dp(12));
+        col.addView(note);
+
+        webView = new WebView(this);
+        WebSettings s = webView.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        s.setUserAgentString(CHROME_UA);
+        CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        cm.setAcceptThirdPartyCookies(webView, true);
+        webView.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) {
+                CookieManager.getInstance().flush();
+            }
+        });
+        webView.setWebChromeClient(new WebChromeClient());
+        col.addView(webView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        rootFrame.removeAllViews();
+        rootFrame.addView(col, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        webView.loadUrl("https://accounts.google.com/ServiceLogin?service=youtube"
+                + "&continue=https://www.youtube.com/");
+    }
+
+    void openGreenTuber(Video v) {
+        suppressBgOnce = true;
+        openInGreenTuberOnly(
+                "https://www.youtube.com/watch?v=" + v.ytId,
+                "https://www.youtube.com/watch?v=" + v.ytId);
+    }
+    // v4.0: GreenTuber itself must open the playlist page.
+    // Plain chooser goes to YouTube (default handler), and
+    // www.youtube.com/playlist explicit-package opened the
+    // first video on Saad's phone. NewPipe's RouterActivity
+    // distinguishes LinkType.PLAYLIST and its Preferred
+    // 'open' action applies to shared video links, not
+    // playlist links, so a playlist URL should land on the
+    // playlist/info page. Use the YouTube Music playlist
+    // host, which NewPipe-family extractors parse as a
+    // playlist, targeted explicitly at GreenTuber with
+    // BROWSABLE; never a chooser, never YouTube. Fall back
+    // to www host explicit-package, then copy-link.
+    // v4.1: Saad decided playlist may open in YouTube.
+    void openGreenTuberPlaylist(Playlist p) {
+        suppressBgOnce = true;
+        openPlainUrl("https://www.youtube.com/playlist?list=" + p.ytId);
+    }
+    // Explicit-package VIEW with resolve check inside GreenTuber
+    // itself. Returns false (and copies copyUrl + toast) instead
+    // of ever falling through to YouTube or a chooser.
+    boolean openInGreenTuberOnly(String url, String copyUrl) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            i.setPackage("by.green.tuber");
+            i.addCategory(Intent.CATEGORY_BROWSABLE);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            android.content.pm.ResolveInfo ri =
+                    getPackageManager().resolveActivity(i,
+                            PackageManager.MATCH_DEFAULT_ONLY);
+            if (ri != null && ri.activityInfo != null
+                    && "by.green.tuber".equals(ri.activityInfo.packageName)) {
+                startActivity(i);
+                return true;
+            }
+        } catch (Exception ignored) {}
+        try {
+            ClipboardManager cm = (ClipboardManager)
+                    getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(
+                    ClipData.newPlainText("youtube", copyUrl));
+        } catch (Exception ignored) {}
+        Toast.makeText(this,
+                "اتنسخ اللينك، الصقه في بحث GreenTuber",
+                Toast.LENGTH_LONG).show();
+        return false;
+    }
+    void destroyWebView() {
+        if (webView != null) {
+            try { webView.stopLoading(); webView.destroy(); } catch (Exception ignored) {}
+            webView = null;
+        }
+        customView = null; customCallback = null;
+    }
+
+    @Override public void onBackPressed() {
+        if (customView != null) {
+            if (webView != null && webView.getWebChromeClient() != null) {
+                webView.getWebChromeClient().onHideCustomView();
+            }
+            return;
+        }
+        if (screen == 3) {
+            if (webView != null && webView.canGoBack()) { webView.goBack(); return; }
+            showHome(); return;
+        }
+        if (isFullscreen) { toggleFullscreen(); return; }
+        if (screen == 2 && currentPlaylist != null) { showPlaylist(currentPlaylist); return; }
+        if (screen == 1) { scrollYPlaylist = 0; showHome(); return; }
+        super.onBackPressed();
+    }
+
+    @Override protected void onPause() {
+        saveCurrentPosition();
+        super.onPause();
+        CookieManager.getInstance().flush();
+        // v3.2: trust the system PiP state too; in PiP playback
+        // continues in the floating window, so never hand off to
+        // the audio service and never pause the VideoView.
+        boolean pipActive = inPip || (Build.VERSION.SDK_INT >= 24
+                && isInPictureInPictureMode());
+        if (pipActive) {
+            inPip = true;
+            if (videoView != null && playerActive && !userPaused) {
+                try { videoView.start(); } catch (Exception ignored) {}
+            }
+            suppressBgOnce = false;
+            return;
+        }
+        boolean handed = false;
+        if (playerActive && currentVideo != null && !inPip
+                && bgPlayOn && !suppressBgOnce
+                && isCurrentlyPlaying() && !userPaused) {
+            handed = startBackgroundPlayback();
+        }
+        bgHandoff = handed;
+        if (!handed && playerActive && currentVideo != null && !inPip
+                && bgPlayOn && !suppressBgOnce && !userPaused
+                && isCurrentlyPlaying()) {
+            Toast.makeText(this,
+                    "التشغيل في الخلفية ما نفعش المرة دي، الصوت هيقف",
+                    Toast.LENGTH_LONG).show();
+        }
+        suppressBgOnce = false;
+        if (!handed && videoView != null && videoView.isPlaying() && !inPip) {
+            videoView.pause();
+            if (playPauseBtn != null) playPauseBtn.setText("\u25B6");
+        }
+        if (!handed && vocalPlayer != null) vocalPlayer.setPaused(true);
+        if (audioOnlyOn && audioMp != null && audioPrepared
+                && audioMp.isPlaying()) {
+            try { audioMp.pause(); } catch (Exception ignored) {}
+            if (!handed && playPauseBtn != null) playPauseBtn.setText("\u25B6");
+        }
+        saveCurrentPosition();
+        if (webView != null) webView.onPause();
+    }
+    @Override protected void onStop() {
+        saveCurrentPosition();
+        super.onStop();
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        if (webView != null) webView.onResume();
+        // v3.0: if the background service is audible for ANY video,
+        // silence it synchronously before in-app sound can resume.
+        if (PlaybackService.active && !bgHandoff) stopBackgroundService();
+        if (bgHandoff && currentVideo != null
+                && PlaybackService.isActiveFor(currentVideo.ytId)) {
+            int pos = PlaybackService.currentPosition();
+            boolean wasPlaying = PlaybackService.playing;
+            stopBackgroundService();
+            bgHandoff = false;
+            // Never move his place backwards if the service
+            // reports a stale/zero position.
+            int savedPos = prefs.getInt("pos_" + currentVideo.ytId, 0);
+            if (pos <= 0 && savedPos > 0) pos = savedPos;
+            if (pos > 0) {
+                prefs.edit().putInt("pos_" + currentVideo.ytId, pos).commit();
+            }
+            // Restore in-app volume ownership: muted only while the
+            // no-music decode path owns sound.
+            if (nativeMp != null) {
+                try { nativeMp.setVolume(vocalDecodeActive ? 0f : 1f,
+                        vocalDecodeActive ? 0f : 1f); }
+                catch (Exception ignored) {}
+            }
+            if (vocalPlayer != null && !userPaused) {
+                vocalPlayer.setPaused(false);
+            }
+            if (videoView != null) {
+                if (!wasPlaying) userPaused = true;
+                seekWithRetry(pos, 0);
+            }
+        } else {
+            bgHandoff = false;
+        }
+    }
+    @Override protected void onDestroy() {
+        saveCurrentPosition();
+        stopNativePlayer();
+        destroyWebView();
+        thumbPool.shutdownNow();
+        super.onDestroy();
+    }
+}
