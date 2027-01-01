@@ -1,2 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources><string name="app_name">مهام يوتيوب</string></resources>
+<resources>
+<string name="app_name">مهام يوتيوب</string>
+<string name="widget_desc">فيديو النهاردة وتقدمك في مهام يوتيوب</string>
+<string name="shortcut_continue_short">أكمل آخر فيديو</string>
+<string name="shortcut_continue_long">أكمل آخر فيديو من مكان ما وقفت</string>
+</resources>

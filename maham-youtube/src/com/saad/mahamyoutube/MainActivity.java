@@ -58,6 +58,9 @@ import android.widget.ScrollView;
 import android.widget.HorizontalScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.speech.RecognizerIntent;
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
 import android.widget.SeekBar;
 import android.widget.VideoView;
 import android.media.MediaPlayer;
@@ -181,6 +184,7 @@ public class MainActivity extends Activity {
     String hlsAudioUrl;
     Button qualityBtn;
     Button summaryBtn;
+    EditText homeSearch;
     Button sleepBtn; Button downloadBtn; Button bookmarkBtn;
     LinearLayout bookmarkList; ProgressBar downloadBar;
     Runnable sleepRunnable; long sleepEndAt=0;
@@ -328,10 +332,161 @@ public class MainActivity extends Activity {
         rootFrame = new FrameLayout(this);
         rootFrame.setBackgroundColor(BG);
         setContentView(rootFrame);
-        if (prefs.getBoolean("reopen_settings", false)) {
-            prefs.edit().remove("reopen_settings").apply();
-            showSettings();
-        } else showHome();
+        if (!handleOpenIntent(getIntent())) {
+            if (prefs.getBoolean("reopen_settings", false)) {
+                prefs.edit().remove("reopen_settings").apply();
+                showSettings();
+            } else showHome();
+        }
+    }
+
+
+    // ---------- v5.7: widget / shortcut / voice search / reading ----------
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleOpenIntent(intent);
+    }
+    boolean handleOpenIntent(Intent intent) {
+        if (intent == null) return false;
+        String action = intent.getAction();
+        if ("com.saad.mahamyoutube.CONTINUE_LAST".equals(action)) {
+            int pid = prefs.getInt("last_playlist_id", -1);
+            String yid = prefs.getString("last_video_ytid", "");
+            for (Playlist p : playlists) if (p.id == pid)
+                for (Video v : p.videos) if (v.ytId.equals(yid)) {
+                    showPlayer(p, v); return true;
+                }
+            // fallback: any video with a saved position
+            for (Playlist p : playlists) for (Video v : p.videos)
+                if (prefs.getInt("pos_" + v.ytId, 0) > 5000) {
+                    showPlayer(p, v); return true;
+                }
+            showHome();
+            Toast.makeText(this, "لسه مفيش فيديو أخير، اختار قائمة وابدأ",
+                    Toast.LENGTH_LONG).show();
+            return true;
+        }
+        if ("com.saad.mahamyoutube.OPEN_TODAY".equals(action)) {
+            int pid = intent.getIntExtra("playlistId", -1);
+            String yid = intent.getStringExtra("ytId");
+            if (yid != null) for (Playlist p : playlists) if (p.id == pid)
+                for (Video v : p.videos) if (v.ytId.equals(yid)) {
+                    showPlayer(p, v); return true;
+                }
+            showHome(); return true;
+        }
+        return false;
+    }
+    void refreshWidget() {
+        try {
+            AppWidgetManager mgr = AppWidgetManager.getInstance(this);
+            int[] ids = mgr.getAppWidgetIds(new ComponentName(this,
+                    TodayWidgetProvider.class));
+            if (ids.length > 0) TodayWidgetProvider.updateAll(this, mgr, ids);
+        } catch (Exception ignored) {}
+    }
+    void startVoiceSearch() {
+        try {
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-EG");
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar-EG");
+            i.putExtra(RecognizerIntent.EXTRA_PROMPT, "قول اسم القائمة أو الفيديو…");
+            startActivityForResult(i, 992);
+        } catch (Exception e) {
+            Toast.makeText(this, "البحث بالصوت مش متاح على موبايلك، اكتب البحث",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+    void showReading(final Playlist p, final Video v) {
+        try { saveCurrentPosition();
+            if (videoView != null && videoView.isPlaying()) videoView.pause();
+            if (audioMp != null && audioPrepared && audioMp.isPlaying()) audioMp.pause();
+        } catch (Exception ignored) {}
+        screen = 3; currentPlaylist = p; currentVideo = v;
+        LinearLayout col = column();
+        col.setPadding(dp(18), dp(20), dp(18), dp(28));
+        Button back = chipButton("‹  ارجع للفيديو");
+        back.setOnClickListener(view -> showPlayer(p, v));
+        col.addView(back);
+        TextView title = tv(v.title, 24, TEXT, true);
+        title.setPadding(0, dp(16), 0, dp(4));
+        col.addView(title);
+        col.addView(tv(p.title + " · وضع القراءة", 15, GOLD, true));
+        TextView sumTitle = tv("✦  التلخيص", 20, GOLD, true);
+        sumTitle.setPadding(0, dp(22), 0, dp(10));
+        col.addView(sumTitle);
+        final TextView sumBody = tv("بنجهز التلخيص من ترجمة الفيديو…", 16, TEXT, false);
+        sumBody.setLineSpacing(dp(4), 1.15f);
+        sumBody.setPadding(dp(18), dp(16), dp(18), dp(16));
+        sumBody.setBackground(rounded(CARD, BORDER, 1, 20));
+        col.addView(sumBody);
+        String cached = prefs.getString("summary_" + v.ytId, "");
+        if (!cached.isEmpty()) sumBody.setText(cached);
+        else netPool.execute(() -> {
+            String summary = null;
+            try { summary = fetchCaptionSummary(v.ytId, v.title); }
+            catch (Exception ignored) {}
+            final String result = summary;
+            mainHandler.post(() -> {
+                if (result != null && !result.trim().isEmpty()) {
+                    prefs.edit().putString("summary_" + v.ytId, result).apply();
+                    sumBody.setText(result);
+                } else sumBody.setText("الفيديو ده مالوش ترجمة متاحة أقدر ألخص منها "
+                        + "جوّه التطبيق. ملاحظاتك وعلاماتك تحت موجودة، "
+                        + "وتقدر ترجع للفيديو وتكمل من مكان ما وقفت.");
+            });
+        });
+        TextView noteTitle = tv("ملاحظتي", 20, GOLD, true);
+        noteTitle.setPadding(0, dp(22), 0, dp(10));
+        col.addView(noteTitle);
+        final EditText noteInput = new EditText(this);
+        noteInput.setHint("اكتب ملاحظتك هنا…");
+        noteInput.setText(noteOf(v));
+        noteInput.setTextSize(16); noteInput.setTextColor(TEXT);
+        noteInput.setHintTextColor(MUTED);
+        noteInput.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        noteInput.setGravity(Gravity.TOP | Gravity.START);
+        noteInput.setMinLines(3);
+        noteInput.setBackground(rounded(CARD, BORDER, 1, 16));
+        noteInput.setPadding(dp(16), dp(12), dp(16), dp(12));
+        col.addView(noteInput);
+        Button noteSave = chipButton("احفظ الملاحظة");
+        LinearLayout.LayoutParams nsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        nsLp.topMargin = dp(10);
+        noteSave.setLayoutParams(nsLp);
+        noteSave.setOnClickListener(view -> {
+            prefs.edit().putString("note_" + v.ytId,
+                    noteInput.getText().toString().trim()).apply();
+            Toast.makeText(this, "اتحفظت ملاحظتك", Toast.LENGTH_SHORT).show();
+        });
+        col.addView(noteSave);
+        TextView bmTitle = tv("⚑  علاماتي المرجعية", 20, GOLD, true);
+        bmTitle.setPadding(0, dp(22), 0, dp(10));
+        col.addView(bmTitle);
+        JSONArray arr = bookmarksOf(v);
+        if (arr.length() == 0)
+            col.addView(tv("لسه مفيش علامات على الفيديو ده.", 15, MUTED, false));
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i); if (o == null) continue;
+            final int pos = o.optInt("pos");
+            String label = o.optString("label", "");
+            Button bm = chipButton("⚑  " + fmtDur(pos / 1000)
+                    + (label.isEmpty() ? "" : "  ·  " + label));
+            LinearLayout.LayoutParams bmLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+            bmLp.bottomMargin = dp(8);
+            bm.setLayoutParams(bmLp);
+            bm.setOnClickListener(view -> {
+                prefs.edit().putInt("pos_" + v.ytId, pos).apply();
+                showPlayer(p, v);
+            });
+            col.addView(bm);
+        }
+        setScreen(withBottomNav(scroll(col), 0));
     }
 
     void loadData() {
@@ -409,6 +564,7 @@ public class MainActivity extends Activity {
                 dayNum(System.currentTimeMillis()));
         ed.apply();
         if (done) recordGoalDay();
+        refreshWidget();
     }
     int dayNum(long t){ java.util.Calendar c=java.util.Calendar.getInstance(); c.setTimeInMillis(t);
         return c.get(java.util.Calendar.YEAR)*10000+(c.get(java.util.Calendar.MONTH)+1)*100+c.get(java.util.Calendar.DAY_OF_MONTH); }
@@ -509,6 +665,16 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int req,int res,Intent data){
         super.onActivityResult(req,res,data);
+        if(req==992 && res==RESULT_OK && data!=null){
+            java.util.ArrayList<String> heard=data.getStringArrayListExtra(
+                    RecognizerIntent.EXTRA_RESULTS);
+            if(heard!=null && !heard.isEmpty() && homeSearch!=null){
+                homeSearch.setText(heard.get(0));
+                homeSearch.setSelection(homeSearch.getText().length());
+                Toast.makeText(this,"سمعتك: "+heard.get(0),Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
         if(req==991 && res==RESULT_OK && data!=null && data.getData()!=null){
             try{
                 InputStream in=getContentResolver().openInputStream(data.getData());
@@ -873,7 +1039,7 @@ public class MainActivity extends Activity {
             empty.setPadding(0, dp(40), 0, dp(40));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 5.6", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 5.7", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -938,7 +1104,7 @@ public class MainActivity extends Activity {
             card.addView(bar, barLp);
             col.addView(card);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 5.6", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 5.7", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 2));
     }
@@ -1155,7 +1321,7 @@ public class MainActivity extends Activity {
         TextView about = tv("عن التطبيق", 20, GOLD, true);
         about.setPadding(0, 0, 0, dp(10));
         col.addView(about);
-        TextView aboutTxt = tv("مهام يوتيوب · نسخة 5.6\n"
+        TextView aboutTxt = tv("مهام يوتيوب · نسخة 5.7\n"
                 + playlists.size() + " قوائم · " + total + " فيديو · خلصت " + done + "\n"
                 + "علاماتك ومواضعك محفوظة على موبايلك.", 15, MUTED, false);
         aboutTxt.setPadding(dp(16), dp(16), dp(16), dp(16));
@@ -1244,11 +1410,25 @@ public class MainActivity extends Activity {
         search.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         search.setBackground(rounded(CARD, GOLD, 1, 999));
         search.setPadding(dp(20), dp(14), dp(20), dp(14));
+        homeSearch = search;
+        LinearLayout searchRow = new LinearLayout(this);
+        searchRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        searchRow.addView(search, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button micBtn = goldButton("\uD83C\uDFA4");
+        micBtn.setTextSize(20);
+        LinearLayout.LayoutParams micLp = new LinearLayout.LayoutParams(dp(58), dp(58));
+        micLp.setMarginStart(dp(10));
+        micBtn.setLayoutParams(micLp);
+        micBtn.setOnClickListener(v -> startVoiceSearch());
+        searchRow.addView(micBtn);
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sLp.bottomMargin = dp(18);
-        search.setLayoutParams(sLp);
-        col.addView(search);
+        searchRow.setLayoutParams(sLp);
+        col.addView(searchRow);
 
         LinearLayout sortRow = new LinearLayout(this);
         sortRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1356,7 +1536,7 @@ public class MainActivity extends Activity {
             public void afterTextChanged(Editable e) {}
         });
 
-        TextView verHome = tv("نسخة 5.6", 12, MUTED, false);
+        TextView verHome = tv("نسخة 5.7", 12, MUTED, false);
         verHome.setGravity(Gravity.CENTER);
         verHome.setPadding(0, dp(6), 0, dp(6));
         col.addView(verHome);
@@ -1485,7 +1665,7 @@ public class MainActivity extends Activity {
         };
         refresh[0].run();
 
-        TextView verPl = tv("مهام يوتيوب · نسخة 5.6", 12, MUTED, false);
+        TextView verPl = tv("مهام يوتيوب · نسخة 5.7", 12, MUTED, false);
         verPl.setGravity(Gravity.CENTER);
         verPl.setPadding(0, dp(6), 0, dp(6));
         col.addView(verPl);
@@ -1993,7 +2173,10 @@ public class MainActivity extends Activity {
         }
         screen = 2; currentPlaylist = p; currentVideo = v;
         focusOn = false;
-        prefs.edit().putLong("lastwatched_" + p.id, System.currentTimeMillis()).apply();
+        prefs.edit().putLong("lastwatched_" + p.id, System.currentTimeMillis())
+                .putInt("last_playlist_id", p.id)
+                .putString("last_video_ytid", v.ytId).apply();
+        refreshWidget();
         stopNativePlayer();
         destroyWebView();
         trackingPlaybackUrl = null; trackingWatchtimeUrl = null;
@@ -2391,6 +2574,9 @@ public class MainActivity extends Activity {
         Button nextBtn = chipButton("التالي  \u203A");
         nextBtn.setOnClickListener(view -> stepVideo(p, v, 1));
         secondary.addView(nextBtn, rowLp(false));
+        Button readingBtn = chipButton("\uD83D\uDCD6  وضع القراءة");
+        readingBtn.setOnClickListener(view -> showReading(p, v));
+        secondary.addView(readingBtn, rowLp(false));
         LinearLayout.LayoutParams secLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         secLp.bottomMargin = dp(18);
@@ -4920,7 +5106,9 @@ public class MainActivity extends Activity {
     // If the video has no captions, falls back to sharing the video
     // to لولو on WhatsApp with «لولو لخصيلي الفيديو ده».
     void summarizeVideo(final Video v) {
-        Toast.makeText(this, "بنجهز التلخيص...", Toast.LENGTH_SHORT).show();
+        String cached = prefs.getString("summary_" + v.ytId, "");
+        if (!cached.isEmpty()) { showSummaryDialog(v, cached); return; }
+        Toast.makeText(this, "بنجهز التلخيص هنا جوّه التطبيق...", Toast.LENGTH_SHORT).show();
         netPool.execute(() -> {
             String summary = null;
             try { summary = fetchCaptionSummary(v.ytId, v.title); }
@@ -4928,20 +5116,32 @@ public class MainActivity extends Activity {
             final String result = summary;
             mainHandler.post(() -> {
                 if (result != null && !result.trim().isEmpty()) {
+                    prefs.edit().putString("summary_" + v.ytId, result).apply();
+                    showSummaryDialog(v, result);
+                } else {
                     new AlertDialog.Builder(this)
                             .setTitle("تلخيص الفيديو")
-                            .setMessage(result)
-                            .setPositiveButton("ابعت للولو", (d, w) -> shareToLolo(v))
-                            .setNegativeButton("قفل", null)
+                            .setMessage("الفيديو ده مالوش ترجمة متاحة أقدر ألخص منها "
+                                    + "جوّه التطبيق، حتى بعد ما جربنا كل الترجمات "
+                                    + "واللغات المتاحة. تقدر تكتب ملاحظتك تحت الفيديو "
+                                    + "أو تفتح وضع القراءة لملاحظاتك وعلاماتك.")
+                            .setPositiveButton("تمام", null)
                             .show();
-                } else {
-                    Toast.makeText(this,
-                            "الفيديو ده مالوش ترجمة جاهزة، ابعته للولو تلخصهولك",
-                            Toast.LENGTH_LONG).show();
-                    shareToLolo(v);
                 }
             });
         });
+    }
+    void showSummaryDialog(final Video v, String result) {
+        ScrollView sv = new ScrollView(this);
+        TextView body = tv(result, 16, TEXT, false);
+        body.setLineSpacing(dp(4), 1.15f);
+        body.setPadding(dp(20), dp(16), dp(20), dp(16));
+        sv.addView(body);
+        new AlertDialog.Builder(this)
+                .setTitle("تلخيص الفيديو")
+                .setView(sv)
+                .setPositiveButton("قفل", null)
+                .show();
     }
 
     void shareToLolo(Video v) {
@@ -4965,8 +5165,16 @@ public class MainActivity extends Activity {
             {"ANDROID", "21.26.364",
              "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
              "3", "\"androidSdkVersion\":30,\"osName\":\"Android\",\"osVersion\":\"11\""},
+            {"ANDROID_VR", "1.65.10",
+             "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+             "28", "\"androidSdkVersion\":32,\"osName\":\"Android\",\"osVersion\":\"12L\""},
+            {"WEB", "2.20250101.00.00", CHROME_UA,
+             "1", "\"osName\":\"Windows\",\"osVersion\":\"10.0\""},
         };
-        JSONArray tracks = null;
+        // Collect tracks from EVERY client/auth combo, deduped by
+        // language+kind, so a track one client hides still gets tried.
+        java.util.LinkedHashMap<String, JSONObject> trackMap =
+                new java.util.LinkedHashMap<>();
         String usedUa = capClients[0][2];
         for (String[] c : capClients) {
             for (boolean useAuth : new boolean[]{false, true}) {
@@ -4978,50 +5186,70 @@ public class MainActivity extends Activity {
                             : caps.optJSONObject("playerCaptionsTracklistRenderer");
                     JSONArray t = renderer == null ? null
                             : renderer.optJSONArray("captionTracks");
-                    if (t != null && t.length() > 0) {
-                        tracks = t; usedUa = c[2]; break;
+                    if (t != null) for (int i = 0; i < t.length(); i++) {
+                        JSONObject tr = t.getJSONObject(i);
+                        String key = tr.optString("languageCode", "") + "|"
+                                + tr.optString("kind", "");
+                        if (!trackMap.containsKey(key)) {
+                            trackMap.put(key, tr); usedUa = c[2];
+                        }
                     }
                 } catch (Exception ignored) {}
             }
-            if (tracks != null) break;
         }
-        if (tracks == null) return null;
-        // Prefer Arabic manual, then Arabic auto, then English, then any.
-        JSONObject best = null;
-        int bestScore = -1;
-        for (int i = 0; i < tracks.length(); i++) {
-            JSONObject t = tracks.getJSONObject(i);
-            String lang = t.optString("languageCode", "");
-            boolean asr = "asr".equals(t.optString("kind", ""));
-            int score = lang.startsWith("ar") ? (asr ? 3 : 4)
-                    : (lang.startsWith("en") ? 2 : 1);
-            if (score > bestScore) { bestScore = score; best = t; }
-        }
-        if (best == null) return null;
-        String base = best.optString("baseUrl", "");
-        if (base.isEmpty()) return null;
-        String url = base + (base.contains("?") ? "&" : "?") + "fmt=json3";
-        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
-        conn.setConnectTimeout(8000); conn.setReadTimeout(8000);
-        conn.setRequestProperty("User-Agent", usedUa);
-        InputStream in = conn.getInputStream();
-        ByteArrayOutputStream buf = new ByteArrayOutputStream();
-        byte[] b = new byte[16384]; int n;
-        while ((n = in.read(b)) > 0) buf.write(b, 0, n);
-        in.close(); conn.disconnect();
-        JSONObject json = new JSONObject(buf.toString("UTF-8"));
-        JSONArray events = json.optJSONArray("events");
-        if (events == null) return null;
-        StringBuilder text = new StringBuilder();
-        for (int i = 0; i < events.length(); i++) {
-            JSONArray segs = events.getJSONObject(i).optJSONArray("segs");
-            if (segs == null) continue;
-            for (int j = 0; j < segs.length(); j++) {
-                String utf8 = segs.getJSONObject(j).optString("utf8", "");
-                if (!utf8.isEmpty()) text.append(utf8).append(' ');
+        if (trackMap.isEmpty()) return null;
+        // Order: Arabic manual, Arabic auto, English manual, English
+        // auto, then every other language. Try each until text comes.
+        java.util.List<JSONObject> ordered =
+                new java.util.ArrayList<>(trackMap.values());
+        Collections.sort(ordered, (a, b2) -> {
+            java.util.function.ToIntFunction<JSONObject> score = t -> {
+                String lang = t.optString("languageCode", "");
+                boolean asr = "asr".equals(t.optString("kind", ""));
+                if (lang.startsWith("ar")) return asr ? 3 : 4;
+                if (lang.startsWith("en")) return asr ? 1 : 2;
+                return 0;
+            };
+            return score.applyAsInt(b2) - score.applyAsInt(a);
+        });
+        for (JSONObject track : ordered) {
+            String base = track.optString("baseUrl", "");
+            if (base.isEmpty()) continue;
+            // Plain track first; if it is not Arabic, also try
+            // YouTube's auto-translate to Arabic (tlang=ar).
+            String[] urls = track.optString("languageCode", "").startsWith("ar")
+                    ? new String[]{base}
+                    : new String[]{base + (base.contains("?") ? "&" : "?") + "tlang=ar", base};
+            for (String u0 : urls) {
+                try {
+                    String url = u0 + (u0.contains("?") ? "&" : "?") + "fmt=json3";
+                    HttpURLConnection conn =
+                            (HttpURLConnection) new URL(url).openConnection();
+                    conn.setConnectTimeout(8000); conn.setReadTimeout(8000);
+                    conn.setRequestProperty("User-Agent", usedUa);
+                    InputStream in = conn.getInputStream();
+                    ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                    byte[] b = new byte[16384]; int n;
+                    while ((n = in.read(b)) > 0) buf.write(b, 0, n);
+                    in.close(); conn.disconnect();
+                    JSONObject json = new JSONObject(buf.toString("UTF-8"));
+                    JSONArray events = json.optJSONArray("events");
+                    if (events == null) continue;
+                    StringBuilder text = new StringBuilder();
+                    for (int i = 0; i < events.length(); i++) {
+                        JSONArray segs = events.getJSONObject(i).optJSONArray("segs");
+                        if (segs == null) continue;
+                        for (int j = 0; j < segs.length(); j++) {
+                            String utf8 = segs.getJSONObject(j).optString("utf8", "");
+                            if (!utf8.isEmpty()) text.append(utf8).append(' ');
+                        }
+                    }
+                    String sum = extractiveSummary(text.toString(), title);
+                    if (sum != null && !sum.trim().isEmpty()) return sum;
+                } catch (Exception ignored) {}
             }
         }
-        return extractiveSummary(text.toString(), title);
+        return null;
     }
 
     // Timed caption cues for the الترجمة overlay: same track choice
@@ -5315,7 +5543,7 @@ public class MainActivity extends Activity {
                 out.append("• ").append(trimPoint(st)).append("\n");
             }
         }
-        out.append("\n(جمل مفتاحية مستخرجة من ترجمة الفيديو نفسه جوّه التطبيق، ولو عايز تلخيص أعمق دوس «ابعت للولو»)");
+        out.append("\n(جمل مفتاحية مستخرجة من ترجمة الفيديو نفسه جوّه التطبيق)");
         return out.toString().trim();
     }
     String trimPoint(String snt) {
@@ -5508,7 +5736,7 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         heroTexts.setPadding(dp(14), 0, 0, 0);
         heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
-        heroTexts.addView(tv("مهام يوتيوب · نسخة 5.6", 13, MUTED, false));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 5.7", 13, MUTED, false));
         hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
