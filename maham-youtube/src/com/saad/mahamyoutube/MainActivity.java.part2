@@ -1,0 +1,1570 @@
+Millis();
+                    fireTracking(trackingWatchtimeUrl, pos / 1000);
+                }
+            } catch (Exception ignored) {}
+            scheduleProgressTick(p, v);
+        }, captionsOn ? 400 : 1000);
+    }
+
+    // ---------- YouTube-style controls (v2.1) ----------
+    Button smallDarkButton(String text) {
+        Button b = darkButton(text);
+        b.setTextSize(14);
+        return b;
+    }
+    LinearLayout.LayoutParams chipLp(boolean first) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
+        if (!first) lp.setMarginStart(dp(8));
+        return lp;
+    }
+    LinearLayout.LayoutParams rowLp(boolean first) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        if (!first) lp.setMarginStart(dp(6));
+        lp.bottomMargin = dp(10);
+        return lp;
+    }
+    String speedLabel() {
+        float sp = playbackSpeed;
+        String num = sp == (int) sp ? String.valueOf((int) sp)
+                : String.valueOf(sp).replaceAll("0+$", "").replaceAll("\\.$", "");
+        return "السرعة: " + num + "x";
+    }
+    void togglePlayPause() {
+        if (audioOnlyOn && audioMp != null && audioPrepared) {
+            try {
+                if (audioMp.isPlaying()) {
+                    userPaused = true;
+                    saveCurrentPosition();
+                    audioMp.pause();
+                    showControls(false);
+                    if (playPauseBtn != null) playPauseBtn.setText("\u25B6");
+                } else {
+                    userPaused = false;
+                    audioMp.start();
+                    showControls(true);
+                    if (playPauseBtn != null) playPauseBtn.setText("\u275A\u275A");
+                }
+            } catch (Exception ignored) {}
+            return;
+        }
+        if (videoView == null) return;
+        try {
+            if (!videoView.isPlaying() && pendingResumeMs > 0
+                    && currentVideo != null
+                    && currentVideo.ytId.equals(pendingResumeVideoId)
+                    && Math.abs(videoView.getCurrentPosition()
+                            - pendingResumeMs) > 1000) {
+                // Resume seek never landed: retry it paused-first
+                // instead of playing from the beginning.
+                userPaused = false;
+                seekWithRetry(pendingResumeMs, 0);
+                return;
+            }
+            if (videoView.isPlaying()) {
+                userPaused = true;
+                saveCurrentPosition();
+                videoView.pause();
+                showControls(false);
+                if (playPauseBtn != null) playPauseBtn.setText("\u25B6");
+                if (vocalPlayer != null) vocalPlayer.setPaused(true);
+            } else {
+                userPaused = false;
+                videoView.start();
+                showControls(true);
+                if (playPauseBtn != null) playPauseBtn.setText("\u275A\u275A");
+                if (vocalPlayer != null) vocalPlayer.setPaused(false);
+            }
+        } catch (Exception ignored) {}
+    }
+    void seekBy(int deltaMs) {
+        if (videoView == null && !audioOnlyOn) return;
+        try {
+            int dur = currentDurMs();
+            int pos = currentPosMs();
+            int target = Math.max(0, pos + deltaMs);
+            userSeekedToStart = target < 5000;
+            if (dur > 0) target = Math.min(target, Math.max(0, dur - 500));
+            if (audioOnlyOn && audioMp != null && audioPrepared) {
+                audioMp.seekTo(target);
+            } else if (videoView != null) {
+                videoView.seekTo(target);
+            }
+            if (seekBar != null && dur > 0) {
+                seekBar.setMax(dur); seekBar.setProgress(target);
+            }
+            if (timeLabel != null && dur > 0) {
+                timeLabel.setText(fmtDur(target / 1000) + " / " + fmtDur(dur / 1000));
+            }
+            if (noMusicOn && vocalPlayer != null) startVocalPlayer(target);
+            showSeekIndicator(deltaMs < 0 ? "\u21BA  10 ثواني" : "10 ثواني  \u21BB");
+        } catch (Exception ignored) {}
+    }
+    void showSeekIndicator(String text) {
+        if (seekIndicator == null) return;
+        seekIndicator.setText(text);
+        seekIndicator.setVisibility(View.VISIBLE);
+        mainHandler.postDelayed(() -> {
+            if (seekIndicator != null) seekIndicator.setVisibility(View.GONE);
+        }, 700);
+    }
+    void showSpeedPicker() {
+        final float[] speeds = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f};
+        String[] items = new String[speeds.length];
+        int checked = 2;
+        for (int i = 0; i < speeds.length; i++) {
+            float sp = speeds[i];
+            String num = sp == (int) sp ? String.valueOf((int) sp)
+                    : String.valueOf(sp).replaceAll("0+$", "").replaceAll("\\.$", "");
+            items[i] = num + "x" + (sp == playbackSpeed ? "  ✓" : "");
+            if (sp == playbackSpeed) checked = i;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("سرعة التشغيل")
+                .setSingleChoiceItems(items, checked, (dialog, which) -> {
+                    dialog.dismiss();
+                    playbackSpeed = speeds[which];
+                    prefs.edit().putFloat("speed", playbackSpeed).apply();
+                    if (speedBtn != null) speedBtn.setText(speedLabel());
+                    applySpeed();
+                    if (playbackSpeed != 1f && noMusicOn && vocalPlayer != null) {
+                        // Decode path cannot track speed; EQ path keeps
+                        // sound audible and in sync.
+                        fallbackNoMusic();
+                    }
+                })
+                .setNegativeButton("إلغاء", null)
+                .show();
+    }
+    void applySpeed() {
+        if (audioOnlyOn && audioMp != null && audioPrepared) {
+            try {
+                boolean wasPlaying = audioMp.isPlaying();
+                audioMp.setPlaybackParams(
+                        new PlaybackParams().setSpeed(playbackSpeed));
+                if (!wasPlaying && userPaused) {
+                    audioMp.pause();
+                    if (playPauseBtn != null) playPauseBtn.setText("\u25B6");
+                }
+            } catch (Exception ignored) {}
+            return;
+        }
+        if (nativeMp == null) return;
+        try {
+            boolean wasPlaying = videoView != null && videoView.isPlaying();
+            nativeMp.setPlaybackParams(
+                    new PlaybackParams().setSpeed(playbackSpeed));
+            if (!wasPlaying && userPaused && videoView != null) {
+                videoView.pause();
+                if (playPauseBtn != null) playPauseBtn.setText("\u25B6");
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "السرعة دي ما نفعتش في الفيديو ده",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+    void toggleLoop() {
+        loopOn = !loopOn;
+        prefs.edit().putBoolean("loop", loopOn).apply();
+        refreshToggleChips();
+        if (nativeMp != null) {
+            try { nativeMp.setLooping(loopOn); } catch (Exception ignored) {}
+        }
+        if (audioMp != null) {
+            try { audioMp.setLooping(loopOn); } catch (Exception ignored) {}
+        }
+        Toast.makeText(this, loopOn ? "التكرار شغال" : "التكرار وقف",
+                Toast.LENGTH_SHORT).show();
+    }
+    void stepVideo(final Playlist p, final Video v, int dir) {
+        int idx = p.videos.indexOf(v);
+        int target = idx + dir;
+        if (idx < 0 || target < 0 || target >= p.videos.size()) {
+            Toast.makeText(this, dir > 0 ? "ده آخر فيديو في القائمة"
+                    : "ده أول فيديو في القائمة", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        exitFullscreenLayout();
+        showPlayer(p, p.videos.get(target));
+    }
+    void toggleCaptions(final Video v) {
+        captionsOn = !captionsOn;
+        prefs.edit().putBoolean("captions", captionsOn).apply();
+        refreshToggleChips();
+        if (!captionsOn) {
+            if (captionLabel != null) captionLabel.setVisibility(View.GONE);
+            return;
+        }
+        if (!captionTexts.isEmpty()) return;
+        loadCaptions(v);
+    }
+    void loadCaptions(final Video v) {
+        if (captionsLoading || !captionTexts.isEmpty()) return;
+        captionsLoading = true;
+        Toast.makeText(this, "بنجيب الترجمة...", Toast.LENGTH_SHORT).show();
+        netPool.execute(() -> {
+            Object[] result = null;
+            try { result = fetchCaptionCues(v.ytId); }
+            catch (Exception ignored) {}
+            final Object[] res = result;
+            mainHandler.post(() -> {
+                captionsLoading = false;
+                if (currentVideo != v) return;
+                if (res == null) {
+                    captionsOn = false;
+                    prefs.edit().putBoolean("captions", false).apply();
+                    refreshToggleChips();
+                    Toast.makeText(this, "الفيديو ده مالوش ترجمة جاهزة",
+                            Toast.LENGTH_LONG).show();
+                } else {
+                    @SuppressWarnings("unchecked")
+                    List<long[]> times = (List<long[]>) res[0];
+                    @SuppressWarnings("unchecked")
+                    List<String> texts = (List<String>) res[1];
+                    captionTimes = times;
+                    captionTexts = texts;
+                    if (captionsOn && videoView != null) {
+                        updateCaption(videoView.getCurrentPosition());
+                    }
+                }
+            });
+        });
+    }
+    void updateCaption(int posMs) {
+        if (captionLabel == null || captionTexts.isEmpty()) return;
+        String found = null;
+        // Cues are chronological; linear scan is fine at 400ms ticks
+        // for typical cue counts, break once past the position.
+        for (int i = 0; i < captionTimes.size(); i++) {
+            long[] t = captionTimes.get(i);
+            if (posMs >= t[0] && posMs <= t[1]) { found = captionTexts.get(i); break; }
+            if (t[0] > posMs) break;
+        }
+        if (found == null) {
+            captionLabel.setVisibility(View.GONE);
+        } else {
+            if (!found.equals(captionLabel.getText().toString())) {
+                captionLabel.setText(found);
+            }
+            captionLabel.setVisibility(View.VISIBLE);
+        }
+    }
+    // Fullscreen resizes videoBox IN PLACE and hides the rest of the
+    // column. It must never reparent videoBox: removing it destroys
+    // the SurfaceView and VideoView restarts playback from 0.
+    void guardPositionAfterResize(final int savedPos, final boolean wasPlaying) {
+        mainHandler.postDelayed(() -> {
+            try {
+                if (!playerActive || videoView == null) return;
+                int pos = videoView.getCurrentPosition();
+                if (savedPos > 5000 && pos < savedPos - 3000) {
+                    videoView.seekTo(savedPos);
+                }
+                if (wasPlaying && !videoView.isPlaying() && !userPaused) {
+                    videoView.start();
+                    if (playPauseBtn != null) playPauseBtn.setText("\u275A\u275A");
+                }
+            } catch (Exception ignored) {}
+        }, 800);
+    }
+    void toggleFullscreen() {
+        if (videoBox == null || playerCol == null) return;
+        int savedPos = 0; boolean wasPlaying = false;
+        try {
+            if (videoView != null) {
+                savedPos = videoView.getCurrentPosition();
+                wasPlaying = videoView.isPlaying();
+            }
+        } catch (Exception ignored) {}
+        if (!isFullscreen) {
+            isFullscreen = true;
+            videoBoxOrigLp = videoBox.getLayoutParams();
+            if (playerTopBar != null) playerTopBar.setVisibility(View.GONE);
+            if (playerContentScroll != null) {
+                playerContentScroll.setVisibility(View.GONE);
+            }
+            applyFullscreenLayout();
+            showControls(true);
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            // Rotation finishes after this call; re-apply exact display
+            // size once landscape settles so no portrait margins remain.
+            mainHandler.postDelayed(() -> {
+                if (isFullscreen) applyFullscreenLayout();
+            }, 350);
+            mainHandler.postDelayed(() -> {
+                if (isFullscreen) applyFullscreenLayout();
+            }, 900);
+        } else {
+            exitFullscreenLayout();
+        }
+        guardPositionAfterResize(savedPos, wasPlaying);
+    }
+    // True fullscreen: immersive bars hidden, cutout area used, and
+    // videoBox sized to the exact display bounds (not the portrait
+    // layout size), video fitted to fill height/width preserving aspect.
+    void applyFullscreenLayout() {
+        try {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            if (Build.VERSION.SDK_INT >= 28) {
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams
+                        .LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                getWindow().setAttributes(lp);
+            }
+            if (Build.VERSION.SDK_INT >= 30) {
+                getWindow().setDecorFitsSystemWindows(false);
+                WindowInsetsController c =
+                        getWindow().getInsetsController();
+                if (c != null) {
+                    c.hide(WindowInsets.Type.statusBars()
+                            | WindowInsets.Type.navigationBars());
+                    c.setSystemBarsBehavior(WindowInsetsController
+                            .BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                }
+            }
+            getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+            if (playerCol != null) playerCol.setPadding(0, 0, 0, 0);
+            if (rootFrame != null) rootFrame.setPadding(0, 0, 0, 0);
+            android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+            int dw = Math.max(dm.widthPixels, dm.heightPixels);
+            int dh = Math.min(dm.widthPixels, dm.heightPixels);
+            if (getResources().getConfiguration().orientation
+                    == Configuration.ORIENTATION_LANDSCAPE) {
+                dw = dm.widthPixels; dh = dm.heightPixels;
+            }
+            if (videoBox != null) {
+                videoBox.setLayoutParams(new LinearLayout.LayoutParams(dw, dh));
+            }
+            if (videoView != null) {
+                double aspect = 16.0 / 9.0;
+                try {
+                    if (nativeMp != null && nativeMp.getVideoWidth() > 0
+                            && nativeMp.getVideoHeight() > 0) {
+                        aspect = (double) nativeMp.getVideoWidth()
+                                / nativeMp.getVideoHeight();
+                    }
+                } catch (Exception ignored) {}
+                int vw = dw, vh = (int) (dw / aspect);
+                if (vh > dh) { vh = dh; vw = (int) (dh * aspect); }
+                FrameLayout.LayoutParams vlp =
+                        new FrameLayout.LayoutParams(vw, vh);
+                vlp.gravity = Gravity.CENTER;
+                videoView.setLayoutParams(vlp);
+            }
+        } catch (Exception ignored) {}
+    }
+    @Override public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (isFullscreen) {
+            mainHandler.post(() -> { if (isFullscreen) applyFullscreenLayout(); });
+            mainHandler.postDelayed(() -> {
+                if (isFullscreen) applyFullscreenLayout();
+            }, 300);
+        }
+    }
+    void exitFullscreenLayout() {
+        if (videoBox == null || playerCol == null) { isFullscreen = false; return; }
+        if (!isFullscreen && !inPip) return;
+        isFullscreen = false;
+        try {
+            if (playerTopBar != null) playerTopBar.setVisibility(View.VISIBLE);
+            if (playerContentScroll != null) {
+                playerContentScroll.setVisibility(View.VISIBLE);
+            }
+            videoBox.setLayoutParams(videoBoxOrigLp != null ? videoBoxOrigLp
+                    : new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, dp(220)));
+            if (videoView != null) {
+                videoView.setLayoutParams(new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+        } catch (Exception ignored) {}
+        try { setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT); }
+        catch (Exception ignored) {}
+        try {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            if (Build.VERSION.SDK_INT >= 28) {
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams
+                        .LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+                getWindow().setAttributes(lp);
+            }
+            if (Build.VERSION.SDK_INT >= 30) {
+                getWindow().setDecorFitsSystemWindows(true);
+                WindowInsetsController c =
+                        getWindow().getInsetsController();
+                if (c != null) {
+                    c.show(WindowInsets.Type.statusBars()
+                            | WindowInsets.Type.navigationBars());
+                }
+            }
+        } catch (Exception ignored) {}
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+    }
+    void enterPip() {
+        if (android.os.Build.VERSION.SDK_INT < 26
+                || !getPackageManager().hasSystemFeature(
+                        PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            Toast.makeText(this, "صورة في صورة مش متاحة على الموبايل ده",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (videoView == null || !playerActive) {
+            Toast.makeText(this, "شغّل الفيديو الأول", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            // v3.2: set the flag BEFORE entering PiP. onPause fires
+            // before onPictureInPictureModeChanged, and with the
+            // flag still false onPause handed playback to the
+            // background service and paused the VideoView, leaving
+            // a clear but frozen PiP picture.
+            inPip = true;
+            PictureInPictureParams.Builder b =
+                    new PictureInPictureParams.Builder()
+                            .setAspectRatio(new Rational(16, 9));
+            if (Build.VERSION.SDK_INT >= 31) {
+                b.setAutoEnterEnabled(true);
+                b.setSeamlessResizeEnabled(true);
+            }
+            enterPictureInPictureMode(b.build());
+            // PiP video must keep playing, never pause on entry.
+            if (videoView != null && !userPaused) {
+                try { videoView.start(); } catch (Exception ignored) {}
+            }
+        } catch (Exception e) {
+            inPip = false;
+            Toast.makeText(this, "صورة في صورة ما نفعتش دلوقتي",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+    @Override public void onPictureInPictureModeChanged(boolean isInPip,
+            Configuration newConfig) {
+        super.onPictureInPictureModeChanged(isInPip, newConfig);
+        inPip = isInPip;
+        if (videoBox == null || playerCol == null) return;
+        int savedPos = 0; boolean wasPlaying = false;
+        try {
+            if (videoView != null) {
+                savedPos = videoView.getCurrentPosition();
+                wasPlaying = videoView.isPlaying();
+            }
+        } catch (Exception ignored) {}
+        try {
+            if (isInPip) {
+                if (isFullscreen) exitFullscreenLayout();
+                videoBoxOrigLp = videoBox.getLayoutParams();
+                if (playerTopBar != null) playerTopBar.setVisibility(View.GONE);
+                if (playerContentScroll != null) {
+                    playerContentScroll.setVisibility(View.GONE);
+                }
+                videoBox.setLayoutParams(new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
+                if (captionLabel != null) captionLabel.setVisibility(View.GONE);
+                if (seekIndicator != null) seekIndicator.setVisibility(View.GONE);
+                if (controlsOverlay != null) controlsOverlay.setVisibility(View.GONE);
+            } else {
+                if (playerTopBar != null) playerTopBar.setVisibility(View.VISIBLE);
+                if (playerContentScroll != null) {
+                    playerContentScroll.setVisibility(View.VISIBLE);
+                }
+                videoBox.setLayoutParams(videoBoxOrigLp != null ? videoBoxOrigLp
+                        : new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, dp(220)));
+                showControls(true);
+            }
+        } catch (Exception ignored) {}
+        if (isInPip && videoView != null && !userPaused) {
+            try { videoView.start(); } catch (Exception ignored) {}
+        }
+        guardPositionAfterResize(savedPos, wasPlaying || isInPip);
+    }
+
+    // v3.2: leaving via Home while playing enters PiP (video keeps
+    // playing in the floating window) instead of pausing; the
+    // background audio service remains the fallback when PiP is
+    // unavailable or bgPlayOn hand-off happens from onPause.
+    @Override protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        try {
+            if (playerActive && currentVideo != null && bgPlayOn
+                    && !suppressBgOnce && !userPaused
+                    && isCurrentlyPlaying() && !inPip
+                    && Build.VERSION.SDK_INT >= 26
+                    && getPackageManager().hasSystemFeature(
+                            PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+                enterPip();
+            }
+        } catch (Exception ignored) {}
+    }
+
+    // ---------- resume seek with verification (v2.5) ----------
+    // Root cause of resume failing: (1) the progress tick saved the
+    // near-zero position (deleting the saved place) before the HLS
+    // seek landed; (2) retries stopped after ~4s and a single
+    // optimistic getCurrentPosition could fool them. Now: pending
+    // target is protected from saves, seek uses SEEK_CLOSEST_SYNC,
+    // and a verification loop keeps seeking until the actual
+    // position is within 2s of target (up to ~20s).
+    void seekWithRetry(final int targetMs, final int attempt) {
+        if (targetMs <= 0 || videoView == null) return;
+        pendingResumeMs = targetMs;
+        pendingResumeVideoId = currentVideo != null ? currentVideo.ytId : "";
+        pendingResumeAutoplay = !userPaused;
+        pendingResumeAttempt = attempt;
+        // Pause first: while paused, buffering time cannot move the
+        // position ahead of the exact stopped moment.
+        try { videoView.pause(); } catch (Exception ignored) {}
+        doSeek(targetMs);
+        verifyResumeSeek(attempt);
+    }
+    void doSeek(int targetMs) {
+        try {
+            if (nativeMp != null
+                    && Build.VERSION.SDK_INT >= 26) {
+                // SEEK_CLOSEST (not CLOSEST_SYNC): land on the exact
+                // frame, not the next keyframe seconds ahead.
+                nativeMp.seekTo(targetMs, MediaPlayer.SEEK_CLOSEST);
+                return;
+            }
+        } catch (Exception ignored) {}
+        try { if (videoView != null) videoView.seekTo(targetMs); }
+        catch (Exception ignored) {}
+    }
+    void finishResumeSeek() {
+        pendingResumeMs = 0; pendingResumeVideoId = "";
+        if (pendingResumeAutoplay && !userPaused && videoView != null) {
+            try { videoView.start(); } catch (Exception ignored) {}
+            if (playPauseBtn != null) playPauseBtn.setText("\u275A\u275A");
+        }
+        pendingResumeAutoplay = false;
+    }
+    void verifyResumeSeek(final int attempt) {
+        if (pendingResumeMs <= 0) return;
+        final int target = pendingResumeMs;
+        mainHandler.postDelayed(() -> {
+            try {
+                if (!playerActive || videoView == null) return;
+                if (pendingResumeMs != target) return;
+                int pos = videoView.getCurrentPosition();
+                if (Math.abs(pos - target) <= 1000) {
+                    // Exact: within ~1s of where he stopped.
+                    finishResumeSeek();
+                    return;
+                }
+                if (attempt >= 40) {
+                    // v3.7: do NOT give up into playback from the
+                    // beginning (that also let saves delete the
+                    // place). Stay paused, keep the pending target
+                    // protected; pressing play retries the seek.
+                    try { videoView.pause(); } catch (Exception ignored) {}
+                    if (playPauseBtn != null) playPauseBtn.setText("\u25B6");
+                    Toast.makeText(this,
+                            "لسه بنوصل لمكان ما وقفت، دوس تشغيل وهنكمل من هناك",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                // Off in either direction (keyframe overshoot ahead
+                // or seek not landed yet): stay paused, seek again.
+                try { videoView.pause(); } catch (Exception ignored) {}
+                pendingResumeAttempt = attempt + 1;
+                doSeek(target);
+                verifyResumeSeek(attempt + 1);
+            } catch (Exception ignored) {}
+        }, attempt == 0 ? 500 : 400);
+    }
+
+    // ---------- v2.4: channel ----------
+    void onChannelKnown(final String videoId, final String author,
+            final String cid) {
+        if (author == null || author.isEmpty()) return;
+        try {
+            prefs.edit()
+                    .putString("chan_name_" + videoId, author)
+                    .putString("chan_id_" + videoId, cid == null ? "" : cid)
+                    .apply();
+        } catch (Exception ignored) {}
+        mainHandler.post(() -> {
+            if (currentVideo != null && videoId.equals(currentVideo.ytId)) {
+                channelName = author;
+                channelId = cid == null ? "" : cid;
+                if (!channelId.isEmpty()) {
+                    channelAvatarUrl = prefs.getString(
+                            "chan_avatar_" + channelId, "");
+                }
+                updateChannelRow();
+                if (!channelId.isEmpty() && channelAvatarUrl.isEmpty()) {
+                    fetchChannelAvatar(channelId);
+                }
+            }
+        });
+    }
+    void updateChannelRow() {
+        if (channelNameLabel == null) return;
+        channelNameLabel.setText(channelName.isEmpty()
+                ? "القناة: بنعرفها..." : "القناة: " + channelName);
+        if (channelAvatarInitial != null) {
+            String initial = channelName.isEmpty() ? "؟"
+                    : channelName.substring(0, 1);
+            channelAvatarInitial.setText(initial);
+            channelAvatarInitial.setVisibility(
+                    channelAvatarUrl.isEmpty() ? View.VISIBLE : View.GONE);
+        }
+        if (channelAvatarView != null && !channelAvatarUrl.isEmpty()) {
+            loadAvatar(channelAvatarView, channelAvatarUrl);
+        }
+    }
+    void loadAvatar(final ImageView iv, final String url) {
+        iv.setTag(url);
+        thumbPool.execute(() -> {
+            try {
+                HttpURLConnection conn = (HttpURLConnection)
+                        new URL(url).openConnection();
+                conn.setConnectTimeout(8000); conn.setReadTimeout(8000);
+                InputStream in = conn.getInputStream();
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                in.close(); conn.disconnect();
+                final Bitmap bmp = BitmapFactory.decodeByteArray(
+                        out.toByteArray(), 0, out.size());
+                if (bmp != null) {
+                    mainHandler.post(() -> {
+                        if (url.equals(iv.getTag())) iv.setImageBitmap(bmp);
+                    });
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+    JSONObject innertubeBrowse(String browseId, String params) throws Exception {
+        return innertubeBrowse(browseId, params, true);
+    }
+    JSONObject innertubeBrowse(String browseId, String params, boolean useAuth)
+            throws Exception {
+        String body = "{\"context\":{\"client\":{\"clientName\":\"WEB\","
+                + "\"clientVersion\":\"2.20250101.00.00\",\"hl\":\"ar\","
+                + "\"gl\":\"EG\"}},\"browseId\":\"" + browseId + "\""
+                + (params == null ? "" : ",\"params\":\"" + params + "\"")
+                + "}";
+        URL url = new URL("https://www.youtube.com/youtubei/v1/browse"
+                + "?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8&prettyPrint=false");
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setRequestMethod("POST");
+        conn.setConnectTimeout(10000); conn.setReadTimeout(10000);
+        conn.setRequestProperty("Content-Type", "application/json");
+        conn.setRequestProperty("User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+                + " (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+        conn.setRequestProperty("X-YouTube-Client-Name", "1");
+        conn.setRequestProperty("X-YouTube-Client-Version", "2.20250101.00.00");
+        if (useAuth) addAuthHeaders(conn);
+        conn.setDoOutput(true);
+        OutputStream os = conn.getOutputStream();
+        os.write(body.getBytes("UTF-8")); os.close();
+        InputStream in = conn.getInputStream();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[16384]; int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        in.close(); conn.disconnect();
+        return new JSONObject(out.toString("UTF-8"));
+    }
+    String findAvatarUrl(Object node) {
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            JSONObject dav = o.optJSONObject("decoratedAvatarViewModel");
+            if (dav != null) {
+                try {
+                    JSONArray sources = dav.getJSONObject("avatar")
+                            .getJSONObject("avatarViewModel")
+                            .getJSONObject("image").getJSONArray("sources");
+                    if (sources.length() > 0) {
+                        return sources.getJSONObject(
+                                Math.min(1, sources.length() - 1))
+                                .optString("url", "");
+                    }
+                } catch (Exception ignored) {}
+            }
+            java.util.Iterator<String> keys = o.keys();
+            while (keys.hasNext()) {
+                String r = findAvatarUrl(o.opt(keys.next()));
+                if (r != null && !r.isEmpty()) return r;
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length(); i++) {
+                String r = findAvatarUrl(a.opt(i));
+                if (r != null && !r.isEmpty()) return r;
+            }
+        }
+        return null;
+    }
+    void fetchChannelAvatar(final String cid) {
+        netPool.execute(() -> {
+            try {
+                JSONObject resp = innertubeBrowse(cid, null);
+                final String avatar = findAvatarUrl(resp);
+                if (avatar != null && !avatar.isEmpty()) {
+                    prefs.edit().putString("chan_avatar_" + cid, avatar).apply();
+                    mainHandler.post(() -> {
+                        if (cid.equals(channelId)) {
+                            channelAvatarUrl = avatar;
+                            updateChannelRow();
+                        }
+                    });
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+    void collectLockups(Object node, List<Video> out, Set<String> seen) {
+        if (out.size() >= 60) return;
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            JSONObject lock = o.optJSONObject("lockupViewModel");
+            if (lock != null) {
+                String vid = lock.optString("contentId", "");
+                if (!vid.isEmpty() && seen.add(vid)) {
+                    Video v = new Video();
+                    v.ytId = vid;
+                    v.position = out.size() + 1;
+                    v.title = vid;
+                    try {
+                        v.title = lock.getJSONObject("metadata")
+                                .getJSONObject("lockupMetadataViewModel")
+                                .getJSONObject("title").optString("content", vid);
+                    } catch (Exception ignored) {}
+                    v.durationSecs = parseBadgeDuration(lock);
+                    out.add(v);
+                }
+            }
+            java.util.Iterator<String> keys = o.keys();
+            while (keys.hasNext() && out.size() < 60) {
+                collectLockups(o.opt(keys.next()), out, seen);
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length() && out.size() < 60; i++) {
+                collectLockups(a.opt(i), out, seen);
+            }
+        }
+    }
+    int parseBadgeDuration(Object node) {
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            JSONObject badge = o.optJSONObject("thumbnailBadgeViewModel");
+            if (badge != null) {
+                String t = badge.optString("text", "");
+                String[] parts = t.split(":");
+                try {
+                    int secs = 0;
+                    for (String part : parts) {
+                        secs = secs * 60 + Integer.parseInt(part.trim());
+                    }
+                    if (secs > 0) return secs;
+                } catch (Exception ignored) {}
+            }
+            java.util.Iterator<String> keys = o.keys();
+            while (keys.hasNext()) {
+                int r = parseBadgeDuration(o.opt(keys.next()));
+                if (r > 0) return r;
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length(); i++) {
+                int r = parseBadgeDuration(a.opt(i));
+                if (r > 0) return r;
+            }
+        }
+        return 0;
+    }
+    // v2.7: oEmbed gives only @handle URL; resolve it to UC id so
+    // channel videos load in-app instead of leaving to GreenTuber.
+    String findBrowseId(Object node) {
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            String bid = o.optString("browseId", "");
+            if (bid.startsWith("UC") && bid.length() >= 20) return bid;
+            java.util.Iterator<String> keys = o.keys();
+            while (keys.hasNext()) {
+                String r = findBrowseId(o.opt(keys.next()));
+                if (r != null && !r.isEmpty()) return r;
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length(); i++) {
+                String r = findBrowseId(a.opt(i));
+                if (r != null && !r.isEmpty()) return r;
+            }
+        }
+        return null;
+    }
+    String resolveChannelId(String url) {
+        if (url == null || url.isEmpty()) return "";
+        int idx = url.indexOf("/channel/");
+        if (idx >= 0) {
+            String rest = url.substring(idx + 9);
+            int slash = rest.indexOf('/');
+            return slash >= 0 ? rest.substring(0, slash) : rest;
+        }
+        try {
+            String body = "{\"context\":{\"client\":{\"clientName\":\"WEB\","
+                    + "\"clientVersion\":\"2.20250101.00.00\",\"hl\":\"ar\","
+                    + "\"gl\":\"EG\"}},\"url\":\"" + url + "\"}";
+            URL u = new URL("https://www.youtube.com/youtubei/v1/navigation/resolve_url"
+                    + "?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8&prettyPrint=false");
+            HttpURLConnection conn = (HttpURLConnection) u.openConnection();
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(10000); conn.setReadTimeout(10000);
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("User-Agent",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+                    + " (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+            conn.setRequestProperty("X-YouTube-Client-Name", "1");
+            conn.setRequestProperty("X-YouTube-Client-Version", "2.20250101.00.00");
+            conn.setDoOutput(true);
+            OutputStream os = conn.getOutputStream();
+            os.write(body.getBytes("UTF-8")); os.close();
+            InputStream in = conn.getInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384]; int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            in.close(); conn.disconnect();
+            String cid = findBrowseId(new JSONObject(out.toString("UTF-8")));
+            return cid == null ? "" : cid;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+    // v2.5: channel info must never silently stay blank. If InnerTube
+    // extraction has not supplied author/channelId, oEmbed reliably
+    // returns author_name + author_url; retry a few times.
+    void fetchChannelInfoFallback(final String videoId, final int attempt) {
+        netPool.execute(() -> {
+            try {
+                String u = "https://www.youtube.com/oembed?url="
+                        + java.net.URLEncoder.encode(
+                                "https://www.youtube.com/watch?v=" + videoId,
+                                "UTF-8")
+                        + "&format=json";
+                HttpURLConnection conn = (HttpURLConnection)
+                        new URL(u).openConnection();
+                conn.setConnectTimeout(8000); conn.setReadTimeout(8000);
+                conn.setRequestProperty("User-Agent",
+                        "Mozilla/5.0 (Linux; Android 13; Redmi 10C) "
+                        + "AppleWebKit/537.36 (KHTML, like Gecko) "
+                        + "Chrome/120.0.6099.43 Mobile Safari/537.36");
+                InputStream in = conn.getInputStream();
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                in.close(); conn.disconnect();
+                JSONObject o = new JSONObject(out.toString("UTF-8"));
+                final String author = o.optString("author_name", "");
+                final String authorUrl = o.optString("author_url", "");
+                if (!author.isEmpty()) {
+                    final String resolvedCid = resolveChannelId(authorUrl);
+                    prefs.edit()
+                            .putString("chan_name_" + videoId, author)
+                            .putString("chan_url_" + videoId, authorUrl)
+                            .putString("chan_id_" + videoId, resolvedCid)
+                            .apply();
+                    mainHandler.post(() -> {
+                        if (currentVideo != null
+                                && videoId.equals(currentVideo.ytId)) {
+                            if (channelName.isEmpty()) channelName = author;
+                            if (!authorUrl.isEmpty()) channelUrl = authorUrl;
+                            if (!resolvedCid.isEmpty()) channelId = resolvedCid;
+                            updateChannelRow();
+                        }
+                    });
+                    return;
+                }
+            } catch (Exception ignored) {}
+            if (attempt < 2) {
+                mainHandler.postDelayed(
+                        () -> fetchChannelInfoFallback(videoId, attempt + 1),
+                        4000);
+            } else {
+                mainHandler.post(() -> {
+                    if (currentVideo != null
+                            && videoId.equals(currentVideo.ytId)
+                            && channelName.isEmpty()
+                            && channelNameLabel != null) {
+                        channelNameLabel.setText(
+                                "القناة: دوس هنا وهنحاول تاني");
+                    }
+                });
+            }
+        });
+    }
+    // v2.8: channel uploads via public RSS, parsed in-app.
+    List<Video> fetchChannelRss(String cid) throws Exception {
+        List<Video> out = new ArrayList<>();
+        HttpURLConnection conn = (HttpURLConnection) new URL(
+                "https://www.youtube.com/feeds/videos.xml?channel_id=" + cid)
+                .openConnection();
+        conn.setConnectTimeout(10000); conn.setReadTimeout(10000);
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+        InputStream in = conn.getInputStream();
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        byte[] b = new byte[8192]; int n;
+        while ((n = in.read(b)) > 0) buf.write(b, 0, n);
+        in.close(); conn.disconnect();
+        String xml = buf.toString("UTF-8");
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "<entry>.*?<yt:videoId>([^<]+)</yt:videoId>.*?<title>([^<]+)</title>",
+                java.util.regex.Pattern.DOTALL).matcher(xml);
+        int pos = 1;
+        while (m.find() && out.size() < 50) {
+            Video v = new Video();
+            v.position = pos++;
+            v.ytId = m.group(1).trim();
+            v.title = m.group(2).replace("&amp;", "&")
+                    .replace("&quot;", "\"").replace("&#39;", "'")
+                    .replace("&lt;", "<").replace("&gt;", ">");
+            v.durationSecs = 0;
+            out.add(v);
+        }
+        return out;
+    }
+    // v3.3: Saad wants the CHANNEL ITSELF in GreenTuber on tap
+    // (in-app channel videos moved to long-press). GreenTuber is a
+    // NewPipe derivative: its RouterActivity handles ACTION_SEND
+    // text/plain and ACTION_VIEW deep links for LinkType.CHANNEL
+    // and LinkType.PLAYLIST. Class names are obfuscated, so we
+    // discover the exported router activity at runtime via
+    // PackageManager instead of hard-coding a component.
+    // v4.1: Saad decided channel may open in YouTube.
+    void openChannelInGreenTuber() {
+        suppressBgOnce = true;
+        saveCurrentPosition();
+        String url = "";
+        if (channelId != null && !channelId.isEmpty()) {
+            url = "https://www.youtube.com/channel/" + channelId;
+        } else if (channelUrl != null && !channelUrl.isEmpty()) {
+            url = channelUrl;
+        }
+        if (url.isEmpty()) {
+            if (currentVideo != null) fetchChannelInfoFallback(currentVideo.ytId, 0);
+            Toast.makeText(this, "لسه بنعرف القناة، استنى ثواني ودوس تاني",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        openPlainUrl(url);
+    }
+    void openChannelInGreenTuber(String url) {
+        suppressBgOnce = true;
+        saveCurrentPosition();
+        openPlainUrl(url);
+    }
+    // v4.1: plain ACTION_VIEW, no package restriction —
+    // playlist/channel open in YouTube per Saad's decision.
+    void openPlainUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception e) {
+            Toast.makeText(this, "معرفناش نفتح اللينك",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+    // v3.5: v3.4 toast appeared but GreenTuber never came to
+    // front: step (1) resolved and startActivity returned
+    // without exception, yet the router activity finished
+    // instantly / never took focus, and success was assumed.
+    // Now every launch uses explicit component where possible
+    // + FLAG_ACTIVITY_NEW_TASK|CLEAR_TOP, and is VERIFIED:
+    // 900ms after launching, if this activity still has window
+    // focus, the launch did not take and we fall through to
+    // the next fallback with a toast naming the failure.
+    boolean openUrlInGreenTuberRouter(String url, String copyToast) {
+        java.util.List<Intent> chain = new java.util.ArrayList<>();
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        // Build candidate intents: VIEW/SEND, explicit component
+        // first, then explicit package.
+        Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+        view.setPackage("by.green.tuber");
+        view.addCategory(Intent.CATEGORY_BROWSABLE);
+        view.addCategory(Intent.CATEGORY_DEFAULT);
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_TEXT, url);
+        send.putExtra(Intent.EXTRA_SUBJECT, url);
+        send.setPackage("by.green.tuber");
+        for (Intent probe : new Intent[]{view, send}) {
+            try {
+                java.util.List<android.content.pm.ResolveInfo> list =
+                        getPackageManager().queryIntentActivities(probe,
+                                PackageManager.MATCH_ALL);
+                java.util.Collections.sort(list, (a, b) -> {
+                    String an = a.activityInfo == null || a.activityInfo.name == null
+                            ? "" : a.activityInfo.name.toLowerCase();
+                    String bn = b.activityInfo == null || b.activityInfo.name == null
+                            ? "" : b.activityInfo.name.toLowerCase();
+                    return Boolean.compare(!an.contains("router"),
+                            !bn.contains("router"));
+                });
+                for (android.content.pm.ResolveInfo ri : list) {
+                    if (ri.activityInfo == null
+                            || !"by.green.tuber".equals(ri.activityInfo.packageName)
+                            || !ri.activityInfo.exported) continue;
+                    Intent i = new Intent(probe);
+                    i.setComponent(new android.content.ComponentName(
+                            ri.activityInfo.packageName, ri.activityInfo.name));
+                    chain.add(i);
+                    labels.add(probe.getAction() + " مكوّن صريح");
+                }
+            } catch (Exception ignored) {}
+            chain.add(new Intent(probe));
+            labels.add(probe.getAction() + " باكدج صريح");
+        }
+        launchChainStep(url, copyToast, chain, labels, 0);
+        return true;
+    }
+    void launchChainStep(String url, String copyToast,
+            java.util.List<Intent> chain, java.util.List<String> labels,
+            int idx) {
+        launchChainStep(url, copyToast, chain, labels, idx, false);
+    }
+    void launchChainStep(String url, String copyToast,
+            java.util.List<Intent> chain, java.util.List<String> labels,
+            int idx, boolean copyOnlyIfAbsent) {
+        if (idx >= chain.size()) {
+            // Final fallback. v3.7 playlist: copy the link ONLY
+            // if GreenTuber is truly absent; if it is installed
+            // but every direct route failed, open it directly and
+            // say so instead of asking Saad to paste.
+            boolean gtPresent = false;
+            try {
+                getPackageManager().getPackageInfo("by.green.tuber", 0);
+                gtPresent = true;
+            } catch (Exception ignored) {}
+            if (!copyOnlyIfAbsent || !gtPresent) {
+                try {
+                    ClipboardManager cm = (ClipboardManager)
+                            getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(
+                            ClipData.newPlainText("youtube", url));
+                } catch (Exception ignored) {}
+                Toast.makeText(this, copyToast, Toast.LENGTH_LONG).show();
+            } else {
+                Toast.makeText(this,
+                        "بنفتح GreenTuber على طول",
+                        Toast.LENGTH_LONG).show();
+            }
+            try {
+                Intent main = getPackageManager()
+                        .getLaunchIntentForPackage("by.green.tuber");
+                if (main != null) {
+                    main.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                            | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    startActivity(main);
+                    return;
+                }
+            } catch (Exception e) {
+                Toast.makeText(this, "GreenTuber مش متاح: "
+                        + e.getClass().getSimpleName(),
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            Toast.makeText(this, "GreenTuber مش متاح، اللينك اتنسخ",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent i = chain.get(idx);
+        // Chooser keeps the plain v1.4 launch (no extra flags);
+        // direct intents get NEW_TASK|CLEAR_TOP.
+        if (!Intent.ACTION_CHOOSER.equals(i.getAction())) {
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        }
+        try {
+            startActivity(i);
+        } catch (Exception e) {
+            Toast.makeText(this, "محاولة فتح فشلت ("
+                    + e.getClass().getSimpleName() + ")، بنجرّب غيرها",
+                    Toast.LENGTH_SHORT).show();
+            launchChainStep(url, copyToast, chain, labels, idx + 1,
+                        copyOnlyIfAbsent);
+            return;
+        }
+        // Verify GreenTuber actually took focus; if we still
+        // have it after 900ms the router finished instantly.
+        mainHandler.postDelayed(() -> {
+            if (hasWindowFocus() && !isFinishing()) {
+                Toast.makeText(this,
+                        "GreenTuber ما فتحش بالطريقة دي، بنجرّب غيرها",
+                        Toast.LENGTH_SHORT).show();
+                launchChainStep(url, copyToast, chain, labels, idx + 1,
+                        copyOnlyIfAbsent);
+            } else {
+                Toast.makeText(this, "فتحنا اللينك في GreenTuber",
+                        Toast.LENGTH_LONG).show();
+            }
+        }, 900);
+    }
+    void openChannel() {
+        if ((channelId == null || channelId.isEmpty())
+                && channelUrl != null && !channelUrl.isEmpty()) {
+            final String url = channelUrl;
+            Toast.makeText(this, "بنجيب فيديوهات القناة...",
+                    Toast.LENGTH_SHORT).show();
+            netPool.execute(() -> {
+                final String resolved = resolveChannelId(url);
+                mainHandler.post(() -> {
+                    if (!resolved.isEmpty()) {
+                        channelId = resolved;
+                        if (currentVideo != null) {
+                            prefs.edit().putString(
+                                    "chan_id_" + currentVideo.ytId, resolved)
+                                    .apply();
+                        }
+                        openChannel();
+                    } else {
+                        Toast.makeText(this,
+                                "معرفناش نوصل للقناة جوّه التطبيق",
+                                Toast.LENGTH_LONG).show();
+                        openChannelInGreenTuber(url);
+                    }
+                });
+            });
+            return;
+        }
+        if (channelId == null || channelId.isEmpty()) {
+            if (currentVideo != null) {
+                fetchChannelInfoFallback(currentVideo.ytId, 0);
+            }
+            Toast.makeText(this, "لسه بنعرف القناة، استنى ثواني ودوس تاني",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String cid = channelId;
+        final String cname = channelName.isEmpty() ? "القناة" : channelName;
+        Toast.makeText(this, "بنجيب فيديوهات " + cname + "...",
+                Toast.LENGTH_SHORT).show();
+        netPool.execute(() -> {
+            List<Video> videos = new ArrayList<>();
+            String avatar = "";
+            String browseError = "";
+            for (boolean useAuth : new boolean[]{true, false}) {
+                if (!videos.isEmpty()) break;
+                try {
+                    JSONObject resp = innertubeBrowse(
+                            cid, "EgZ2aWRlb3PyBgQKAjoA", useAuth);
+                    collectLockups(resp, videos, new HashSet<String>());
+                    if (avatar == null || avatar.isEmpty()) {
+                        avatar = findAvatarUrl(resp);
+                    }
+                } catch (Exception e) {
+                    browseError = e.getClass().getSimpleName();
+                }
+                if (videos.isEmpty()) {
+                    try {
+                        JSONObject resp = innertubeBrowse(
+                                "VL" + "UU" + cid.substring(2), null, useAuth);
+                        collectLockups(resp, videos, new HashSet<String>());
+                    } catch (Exception e) {
+                        browseError = e.getClass().getSimpleName();
+                    }
+                }
+            }
+            if (videos.isEmpty()) {
+                // v2.8: uploads RSS needs no auth and reliably lists
+                // the channel's latest videos in-app.
+                try {
+                    videos.addAll(fetchChannelRss(cid));
+                } catch (Exception e) {
+                    browseError = e.getClass().getSimpleName();
+                }
+            }
+            final String browseErr = browseError;
+            final List<Video> result = videos;
+            final String avatarUrl = avatar;
+            mainHandler.post(() -> {
+                if (avatarUrl != null && !avatarUrl.isEmpty()) {
+                    prefs.edit().putString("chan_avatar_" + cid, avatarUrl)
+                            .apply();
+                }
+                if (result.isEmpty()) {
+                    Toast.makeText(this, "معرفناش نجيب فيديوهات القناة"
+                            + (browseErr.isEmpty() ? "" : " (" + browseErr + ")")
+                            + "، هنفتحها في يوتيوب",
+                            Toast.LENGTH_LONG).show();
+                    openChannelInGreenTuber(
+                            "https://www.youtube.com/channel/" + cid);
+                    return;
+                }
+                saveCurrentPosition();
+                Playlist cp = new Playlist();
+                cp.id = -Math.abs(cid.hashCode() % 100000) - 1;
+                cp.title = cname;
+                cp.ytId = "UU" + cid.substring(2);
+                cp.videos = result;
+                filter = 0; scrollYPlaylist = 0;
+                showPlaylist(cp);
+            });
+        });
+    }
+
+    // ---------- audio-only mode (v2.9 single-player redesign) ----------
+    // Root cause of the switching failures: every toggle tore down
+    // one player and built another (new MediaPlayer + network
+    // prepare + exact-seek verification loop on the way back), so
+    // the second switch could stop, go silent, or sit in a long
+    // seek/retry loop. Now there is ONE player: the same VideoView
+    // keeps playing the same muxed stream at the exact same
+    // position, and «صوت بس» only shows/hides the audio panel over
+    // the picture. No seek, no reload, no second player, so rapid
+    // repeated toggles cannot stop or desync playback. Background
+    // playback still hands off to PlaybackService on leaving the
+    // app, and no-music processing is untouched by the toggle.
+    void toggleAudioOnly(final Playlist p, final Video v) {
+        if (videoView == null) {
+            Toast.makeText(this, "لسه بنجهز الفيديو، جرّب بعد ما يشتغل",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        boolean wasPlaying = isCurrentlyPlaying();
+        saveCurrentPosition();
+        audioOnlyOn = !audioOnlyOn;
+        refreshToggleChips();
+        if (audioPanel != null) {
+            audioPanel.setVisibility(audioOnlyOn ? View.VISIBLE : View.GONE);
+        }
+        // Sound must stay audible: restore full volume unless the
+        // no-music decode path is proven audible (it owns sound then).
+        if (nativeMp != null && !vocalDecodeActive) {
+            try { nativeMp.setVolume(1f, 1f); } catch (Exception ignored) {}
+        }
+        if (wasPlaying && !userPaused) {
+            try { videoView.start(); } catch (Exception ignored) {}
+            if (playPauseBtn != null) playPauseBtn.setText("\u275A\u275A");
+        }
+        // Watchdog: if playback somehow stopped during the toggle,
+        // restart the SAME player in place (no seek, no rebuild).
+        final int gen = ++switchGen;
+        mainHandler.postDelayed(() -> {
+            try {
+                if (gen != switchGen || !playerActive || userPaused
+                        || videoView == null) return;
+                if (!videoView.isPlaying()) {
+                    if (nativeMp != null && !vocalDecodeActive) {
+                        try { nativeMp.setVolume(1f, 1f); }
+                        catch (Exception ignored) {}
+                    }
+                    videoView.start();
+                    if (playPauseBtn != null) {
+                        playPauseBtn.setText("\u275A\u275A");
+                    }
+                }
+            } catch (Exception ignored) {}
+        }, 1200);
+        Toast.makeText(this, audioOnlyOn
+                ? "صوت بس شغال من نفس الحتة"
+                : "رجعنا للفيديو من نفس الحتة",
+                Toast.LENGTH_SHORT).show();
+    }
+    void stopAudioPlayer() {
+        audioGen++; // invalidate every callback of the old player
+        if (audioMp != null) {
+            try { audioMp.setOnErrorListener(null); } catch (Exception ignored) {}
+            try { audioMp.setOnCompletionListener(null); } catch (Exception ignored) {}
+            try { audioMp.setOnPreparedListener(null); } catch (Exception ignored) {}
+            try { audioMp.setOnSeekCompleteListener(null); } catch (Exception ignored) {}
+            try { audioMp.stop(); } catch (Exception ignored) {}
+            try { audioMp.release(); } catch (Exception ignored) {}
+            audioMp = null;
+        }
+        audioPrepared = false;
+        audioSeekTargetMs = 0;
+    }
+
+    // ---------- v2.4: background playback ----------
+    void requestNotificationPermission() {
+        try {
+            if (Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                            != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(
+                        new String[]{"android.permission.POST_NOTIFICATIONS"}, 42);
+            }
+        } catch (Exception ignored) {}
+    }
+    boolean startBackgroundPlayback() {
+        try {
+            // v3.1: background = audio only, lightest first. Never
+            // hand the service the muxed video/HLS stream while an
+            // audio stream exists (that was the background lag).
+            java.util.List<String> bgUrls = new ArrayList<>();
+            if (audioOnlyUrlLow != null) bgUrls.add(audioOnlyUrlLow);
+            if (hlsAudioUrl != null && !bgUrls.contains(hlsAudioUrl)) {
+                bgUrls.add(hlsAudioUrl);
+            }
+            if (audioOnlyUrl != null && !bgUrls.contains(audioOnlyUrl)) {
+                bgUrls.add(audioOnlyUrl);
+            }
+            // Progressive mp4 candidate next; localhost HLS manifests
+            // (video) only as a true last resort.
+            for (String cand : streamCandidates) {
+                if (cand != null && !cand.contains("127.0.0.1")
+                        && !cand.contains(".m3u8")
+                        && !bgUrls.contains(cand)) bgUrls.add(cand);
+            }
+            for (String cand : streamCandidates) {
+                if (cand != null && !bgUrls.contains(cand)) bgUrls.add(cand);
+            }
+            String url = bgUrls.isEmpty() ? null : bgUrls.get(0);
+            String fallbackUrl = bgUrls.size() > 1 ? bgUrls.get(1) : null;
+            if (url == null || url.isEmpty() || currentVideo == null) {
+                return false;
+            }
+            int pos = currentPosMs();
+            Intent i = new Intent(this, PlaybackService.class);
+            i.setAction(PlaybackService.ACTION_START);
+            i.putExtra("url", url);
+            i.putExtra("fallbackUrl", fallbackUrl);
+            i.putExtra("title", currentVideo.title);
+            i.putExtra("videoId", currentVideo.ytId);
+            i.putExtra("positionMs", pos);
+            i.putExtra("speed", playbackSpeed);
+            i.putExtra("ua",
+                    "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)");
+            i.putExtra("trackingPlayback", trackingPlaybackUrl);
+            i.putExtra("trackingWatchtime", trackingWatchtimeUrl);
+            // v3.0: silence every in-app source BEFORE the service
+            // starts, so service audio never overlaps in-app audio.
+            if (videoView != null) {
+                try { videoView.pause(); } catch (Exception ignored) {}
+            }
+            if (nativeMp != null) {
+                try { nativeMp.setVolume(0f, 0f); } catch (Exception ignored) {}
+            }
+            if (vocalPlayer != null) vocalPlayer.setPaused(true);
+            stopAudioPlayer();
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
+            else startService(i);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+    void stopBackgroundService() {
+        // v3.0: release the service player synchronously on this
+        // thread first; the async ACTION_STOP intent alone let the
+        // service keep playing over the resumed in-app video.
+        try { PlaybackService.stopNow(); } catch (Exception ignored) {}
+        try {
+            Intent i = new Intent(this, PlaybackService.class);
+            i.setAction(PlaybackService.ACTION_STOP);
+            startService(i);
+        } catch (Exception ignored) {}
+    }
+
+    void stopNativePlayer() {
+        playerActive = false;
+        stopAudioPlayer();
+        audioOnlyOn = false;
+        stopBackgroundService();
+        if (isFullscreen || inPip) exitFullscreenLayout();
+        try { setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED); }
+        catch (Exception ignored) {}
+        try { getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); }
+        catch (Exception ignored) {}
+        noMusicOn = false;
+        vocalDecodeActive = false;
+        vocalWatchdogGen++;
+        stopVocalPlayer();
+        releaseVocalEq();
+        nativeMp = null;
+        if (videoView != null) {
+            try { videoView.stopPlayback(); } catch (Exception ignored) {}
+            videoView = null;
+        }
+    }
+
+    // ---------- «من غير موسيقى» vocal emphasis ----------
+    // Best-effort on-device music reduction: decode the audio-only
+    // stream, apply mid-side processing (keep the centre channel where
+    // the voice usually sits, strongly attenuate the stereo side where
+    // background music usually sits), and play it through AudioTrack
+    // while the VideoView picture plays muted in sync. Toggling off
+    // restores normal sound at the same position. This reduces music;
+    // it cannot remove music mixed dead-centre with the voice.
+    void toggleNoMusic(final Playlist p, final Video v) {
+        if (!noMusicOn) {
+            if (audioOnlyUrl == null || playbackSpeed != 1f) {
+                noMusicOn = true;
+                refreshToggleChips();
+                if (nativeMp != null) {
+                    try { nativeMp.setVolume(1f, 1f); } catch (Exception ignored) {}
+                }
+                if (!applyVocalEq()) {
+                    noMusicOn = false;
+                    refreshToggleChips();
+                    Toast.makeText(this, "لسه بنجهز الصوت، جرّب بعد ما الفيديو يشتغل",
+                            Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(this, "تقليل الموسيقى شغال بوضع الصوت الواضح",
+                            Toast.LENGTH_SHORT).show();
+                }
+                return;
+            }
+            noMusicOn = true;
+            refreshToggleChips();
+            // Do NOT mute yet: only mute once the processed path is
+            // proven audible, so there is never a silent gap.
+            int pos = videoView != null ? videoView.getCurrentPosition() : 0;
+            startVocalPlayer(pos);
+            Toast.makeText(this, "شغّلنا تقليل الموسيقى، الصوت هيبقى أوضح",
+                    Toast.LENGTH_SHORT).show();
+        } else {
+            noMusicOn = false;
+            vocalDecodeActive = false;
+            vocalWatchdogGen++;
+            refreshToggleChips();
+            stopVocalPlayer(); // synchronous: track stopped+released
+            releaseVocalEq();
+            if (nativeMp != null) {
+                try { nativeMp.setVolume(1f, 1f); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    // Fallback music reduction that can never go silent: keep the
+    // normal muxed sound and shape it with an Equalizer on the
+    // player's audio session — cut bass/treble where music sits,
+    // boost the voice band. Used if the separate decode path fails.
+    boolean applyVocalEq() {
+        try {
+            if (nativeMp == null) return false;
+            releaseVocalEq();
+            vocalEq = new Equalizer(0, nativeMp.getAudioSessionId());
+            short bands = vocalEq.getNumberOfBands();
+            short[] range = vocalEq.getBandLevelRange();
+            for (short i = 0; i < bands; i++) {
+                int freq = vocalEq.getCenterFreq(i) / 1000; // Hz
+                short level;
+                if (freq < 200) level = (short) Math.max(range[0], -1200);
+                else if (freq < 400) level = -600;
+                else if (freq <= 4000) level = (short) Math.min(range[1], 700);
+                else level = (short) Math.max(range[0], -1000);
+                vocalEq.setBandLevel(i, level);
+            }
+            vocalEq.setEnabled(true);
+            return true;
+        } catch (Exception e) {
+            releaseVocalEq();
+            return false;
+        }
+    }
+    void releaseVocalEq() {
+        try { if (vocalEq != null) { vocalEq.setEnabled(false); vocalEq.release(); } }
+        catch (Exception ignored) {}
+        vocalEq = null;
+    }
+
+    void startVocalPlayer(int positionMs) {
+        stopVocalPlayer();
+        releaseVocalEq();
+        if (audioOnlyUrl == null) { fallbackNoMusic(); return; }
+        vocalDecodeActive = true;
+        final int gen = ++vocalWatchdogGen;
+        final VocalFilterPlayer vp = new VocalFilterPlayer(audioOnlyUrl, positionMs,
+                () -> mainHandler.post(() -> {
+                    if (gen == vocalWatchdogGen && noMusicOn && playerActive) {
+                        fallbackNoMusic();
+                    }
+                }));
+        // v3.0: the decode thread waits on a latch until the main
+        // thread has muted the video; only then does its AudioTrack
+        // play. Native sound stays on during extraction (no silent
+        // gap) yet the two sources are never audible together.
+        vp.onReady = () -> mainHandler.post(() -> {
+            if (gen == vocalWatchdogGen && noMusicOn && playerActive
+                    && nativeMp != null) {
+                try { nativeMp.setVolume(0f, 0f); } catch (Exception ignored) {}
+            }
+            vp.readyLatch.countDown();
+        });
+        vocalPlayer = vp;
+        vp.start();
+        if (userPaused) vp.setPaused(true);
+        // Poll: mute the video only once processed PCM is audible;
+        // if nothing audible within 5s, switch to the equalizer path.
+        // Either way he never sits in silence.
+        final long deadline = System.currentTimeMillis() + 5000;
+        mainHandler.post(new Runnable() {
+            @Override public void run() {
+                if (gen != vocalWatchdogGen || !noMusicOn || !playerActive) return;
+                if (vp.audible) {
+                    if (nativeMp != null) {
+                        try { nativeMp.setVolume(0f, 0f); } catch (Exception ignored) {}
+                    }
+                    return;
+                }
+                if (System.currentTimeMillis() > deadline && !userPaused) {
+                    fallbackNoMusic();
+                    return;
+                }
+                mainHandler.postDelayed(this, 400);
+            }
+        });
+    }
+
+    // Decode path failed/silent: restore normal sound shaped by the
+    // voice equalizer so music is reduced but voice is always audible.
+    void fallbackNoMusic() {
+        vocalWatchdogGen++;
+        vocalDecodeActive = false;
+        stopVocalPlayer();
+        if (nativeMp != null) {
+            try { nativeMp.setVolume(1f, 1f); } catch (Exception ignored) {}
+        }
+        if (applyVocalEq()) {
+            Toast.makeText(this, "تقليل الموسيقى شغال بوضع الصوت الواضح",
+                    Toast.LENGTH_SHORT).show();
+        } else {
+            noMusicOn = false;
+            refreshToggleChips();
+            Toast.makeText(this, "تقليل الموسيقى ما نفعش في الفيديو ده، رجعنا الصوت العادي",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    void stopVocalPlayer() {
+        if (vocalPlayer != null) {
+            vocalPlayer.stop();
+            vocalPlayer = null;
+        }
+    }
+
+    static class VocalFilterPlayer {
+        final String url;
+        final int startMs;
+        final Runnable onError;
+        volatile boolean stopped = false;
+        volatile boolean paused = false;
+        volatile boolean audible = false;
+        volatile boolean readySignalled = false;
+        Runnable onReady;
+        final java.util.concurrent.CountDownLatch readyLatch =
+                new java.util.concurrent.CountDownLatch(1);
+        Thread thread;
+        AudioTrack track;
+
+        VocalFilterPlayer(String url, int startMs, Runnable onError) {
+            this.url = url; this.startMs = startMs; this.onError = onError;
+        }
+        void setPaused(boolean p) {
+            paused = p;
+            try {
+                if (track != null) {
+                    if (p) track.pause();
+               
