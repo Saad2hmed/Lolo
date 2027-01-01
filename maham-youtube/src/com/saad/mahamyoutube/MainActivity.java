@@ -181,6 +181,10 @@ public class MainActivity extends Activity {
     String hlsAudioUrl;
     Button qualityBtn;
     Button summaryBtn;
+    Button sleepBtn; Button downloadBtn; Button bookmarkBtn;
+    LinearLayout bookmarkList; ProgressBar downloadBar;
+    Runnable sleepRunnable; long sleepEndAt=0;
+    boolean wasPlayingBeforePause=false;
     List<Integer> availableQualities = new ArrayList<>();
     Map<Integer, String> qualityUrls = new LinkedHashMap<>();
     int currentQuality = 0;
@@ -464,6 +468,12 @@ public class MainActivity extends Activity {
                 if(da>0) doneAt.put(pl.id+"_"+v.position,da);
             }
             o.put("notes",notes); o.put("doneAt",doneAt);
+            JSONObject bms=new JSONObject();
+            for(Playlist pl:playlists) for(Video v:pl.videos){
+                String bm=prefs.getString("bm_"+v.ytId,"");
+                if(!bm.isEmpty()) bms.put(v.ytId,bm);
+            }
+            o.put("bookmarks",bms);
             o.put("added",new JSONArray(prefs.getString("added_videos","[]")));
             o.put("goal_days",prefs.getString("goal_days",""));
             o.put("goal_last_day",prefs.getInt("goal_last_day",0));
@@ -487,6 +497,9 @@ public class MainActivity extends Activity {
             JSONObject doneAt=o.optJSONObject("doneAt");
             if(doneAt!=null){ java.util.Iterator<String> it=doneAt.keys();
                 while(it.hasNext()){ String k=it.next(); ed.putInt("doneat_"+k,doneAt.optInt(k)); } }
+            JSONObject bms=o.optJSONObject("bookmarks");
+            if(bms!=null){ java.util.Iterator<String> it=bms.keys();
+                while(it.hasNext()){ String k=it.next(); ed.putString("bm_"+k,bms.optString(k)); } }
             if(o.has("added")) ed.putString("added_videos",o.optJSONArray("added").toString());
             if(o.has("goal_days")) ed.putString("goal_days",o.optString("goal_days"));
             if(o.has("goal_last_day")) ed.putInt("goal_last_day",o.optInt("goal_last_day"));
@@ -860,7 +873,7 @@ public class MainActivity extends Activity {
             empty.setPadding(0, dp(40), 0, dp(40));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 5.5", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 5.6", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -925,7 +938,7 @@ public class MainActivity extends Activity {
             card.addView(bar, barLp);
             col.addView(card);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 5.5", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 5.6", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 2));
     }
@@ -1125,6 +1138,13 @@ public class MainActivity extends Activity {
                 14, MUTED, false);
         bakNote.setPadding(0, dp(4), 0, dp(20)); col.addView(bakNote);
 
+        TextView shareTitle = tv("شارك تقدمك", 20, GOLD, true);
+        shareTitle.setPadding(0, 0, 0, dp(10)); col.addView(shareTitle);
+        Button shareBtn = goldButton("\u2726  شارك تقدمي كصورة");
+        shareBtn.setOnClickListener(v -> shareProgressImage());
+        col.addView(shareBtn);
+        TextView shareNote = tv("صورة فيها نسبتك وسلسلة أيامك وقوائمك، تبعتها لأي حد من زرار المشاركة.", 14, MUTED, false);
+        shareNote.setPadding(0, dp(4), 0, dp(20)); col.addView(shareNote);
         Button signInBtn = goldButton("تسجيل دخول يوتيوب");
         signInBtn.setOnClickListener(v -> showSignIn());
         col.addView(signInBtn);
@@ -1135,7 +1155,7 @@ public class MainActivity extends Activity {
         TextView about = tv("عن التطبيق", 20, GOLD, true);
         about.setPadding(0, 0, 0, dp(10));
         col.addView(about);
-        TextView aboutTxt = tv("مهام يوتيوب · نسخة 5.5\n"
+        TextView aboutTxt = tv("مهام يوتيوب · نسخة 5.6\n"
                 + playlists.size() + " قوائم · " + total + " فيديو · خلصت " + done + "\n"
                 + "علاماتك ومواضعك محفوظة على موبايلك.", 15, MUTED, false);
         aboutTxt.setPadding(dp(16), dp(16), dp(16), dp(16));
@@ -1336,7 +1356,7 @@ public class MainActivity extends Activity {
             public void afterTextChanged(Editable e) {}
         });
 
-        TextView verHome = tv("نسخة 5.5", 12, MUTED, false);
+        TextView verHome = tv("نسخة 5.6", 12, MUTED, false);
         verHome.setGravity(Gravity.CENTER);
         verHome.setPadding(0, dp(6), 0, dp(6));
         col.addView(verHome);
@@ -1465,7 +1485,7 @@ public class MainActivity extends Activity {
         };
         refresh[0].run();
 
-        TextView verPl = tv("مهام يوتيوب · نسخة 5.5", 12, MUTED, false);
+        TextView verPl = tv("مهام يوتيوب · نسخة 5.6", 12, MUTED, false);
         verPl.setGravity(Gravity.CENTER);
         verPl.setPadding(0, dp(6), 0, dp(6));
         col.addView(verPl);
@@ -1548,7 +1568,9 @@ public class MainActivity extends Activity {
             texts.addView(nxt);
         }
         TextView t = tv(v.position + ". " + v.title
-                + (noteOf(v).isEmpty() ? "" : "  \u270E"), 16, done ? MUTED : TEXT, false);
+                + (noteOf(v).isEmpty() ? "" : "  \u270E")
+                + (audioFile(v).exists() ? "  \u2B07" : "")
+                + (bookmarksOf(v).length()>0 ? "  \u2691" : ""), 16, done ? MUTED : TEXT, false);
         t.setMaxLines(2);
         t.setEllipsize(TextUtils.TruncateAt.END);
         if (done) t.setPaintFlags(t.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
@@ -1712,6 +1734,249 @@ public class MainActivity extends Activity {
     }
 
     // ---------- player (native, You Do style) ----------
+
+    // ---------- v5.6: sleep timer / offline audio / bookmarks / share ----------
+    String sleepLabel(){
+        if(sleepEndAt>System.currentTimeMillis()){
+            long m=Math.max(1,(sleepEndAt-System.currentTimeMillis()+59999)/60000);
+            return "✓ مؤقت النوم: "+m+" د";
+        }
+        return "مؤقت النوم";
+    }
+    void showSleepPicker(){
+        final int[] mins={5,10,15,30,45,60};
+        String[] items=new String[mins.length+1];
+        for(int i=0;i<mins.length;i++) items[i]="بعد "+mins[i]+" دقيقة";
+        items[mins.length]="إلغاء المؤقت";
+        new AlertDialog.Builder(this).setTitle("مؤقت النوم: يوقف الفيديو بعد قد إيه؟")
+            .setItems(items,(d,w)->{
+                if(sleepRunnable!=null) mainHandler.removeCallbacks(sleepRunnable);
+                sleepRunnable=null; sleepEndAt=0;
+                if(w<mins.length){
+                    sleepEndAt=System.currentTimeMillis()+mins[w]*60000L;
+                    sleepRunnable=()->{
+                        sleepEndAt=0; sleepRunnable=null;
+                        try{ saveCurrentPosition();
+                            if(audioOnlyOn&&audioMp!=null&&audioPrepared) audioMp.pause();
+                            else if(videoView!=null) videoView.pause();
+                            if(vocalPlayer!=null) vocalPlayer.setPaused(true);
+                            userPaused=true;
+                            if(playPauseBtn!=null) playPauseBtn.setText("\u25B6");
+                        }catch(Exception ignored){}
+                        if(sleepBtn!=null) sleepBtn.setText(sleepLabel());
+                        Toast.makeText(this,"انتهى مؤقت النوم، وقفنا الفيديو. تصبح على خير",Toast.LENGTH_LONG).show();
+                    };
+                    mainHandler.postDelayed(sleepRunnable,mins[w]*60000L);
+                    Toast.makeText(this,"مؤقت النوم شغال: هيوقف بعد "+mins[w]+" دقيقة",Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(this,"اتلغى مؤقت النوم",Toast.LENGTH_SHORT).show();
+                }
+                if(sleepBtn!=null) sleepBtn.setText(sleepLabel());
+            }).show();
+    }
+    File audioFile(Video v){
+        File dir=new File(getFilesDir(),"audio"); dir.mkdirs();
+        return new File(dir,v.ytId+".m4a");
+    }
+    String downloadLabel(Video v){
+        return audioFile(v).exists()?"\u2B07 صوت من غير نت":"\u2B07 نزّل الصوت";
+    }
+    void onDownloadTap(final Playlist p, final Video v){
+        final File f=audioFile(v);
+        if(f.exists()){
+            new AlertDialog.Builder(this).setTitle("الصوت متنزّل على موبايلك")
+                .setMessage("حجمه "+Math.max(1,f.length()/1024/1024)+" ميجا تقريبًا")
+                .setPositiveButton("شغّله من غير نت",(d,w)->playOffline(p,v))
+                .setNegativeButton("احذف التنزيل",(d,w)->{
+                    f.delete();
+                    if(downloadBtn!=null) downloadBtn.setText(downloadLabel(v));
+                    Toast.makeText(this,"اتحذف الصوت المتنزّل",Toast.LENGTH_SHORT).show();
+                }).setNeutralButton("إلغاء",null).show();
+            return;
+        }
+        Toast.makeText(this,"بننزّل الصوت… سيبه يكمل",Toast.LENGTH_SHORT).show();
+        if(downloadBar!=null){downloadBar.setProgress(0);downloadBar.setVisibility(View.VISIBLE);}
+        netPool.execute(()->{
+            boolean ok=false; String err="";
+            try{
+                String url=audioOnlyUrlLow!=null?audioOnlyUrlLow:audioOnlyUrl;
+                if(url==null){ extractStreamCandidates(v.ytId);
+                    url=audioOnlyUrlLow!=null?audioOnlyUrlLow:audioOnlyUrl; }
+                if(url==null) throw new Exception("no audio");
+                HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
+                c.setRequestProperty("User-Agent",CHROME_UA);
+                c.setConnectTimeout(15000); c.setReadTimeout(30000);
+                long total=c.getContentLengthLong();
+                File tmp=new File(f.getParentFile(),v.ytId+".part");
+                InputStream in=c.getInputStream();
+                FileOutputStream out=new FileOutputStream(tmp);
+                byte[] buf=new byte[65536]; int n; long got=0;
+                while((n=in.read(buf))>0){ out.write(buf,0,n); got+=n;
+                    if(total>0){ final int pct=(int)(got*100/total);
+                        mainHandler.post(()->{ if(downloadBar!=null) downloadBar.setProgress(pct); }); } }
+                out.close(); in.close(); c.disconnect();
+                ok=tmp.renameTo(f);
+                if(!ok) tmp.delete();
+            }catch(Exception e){ err=String.valueOf(e.getMessage()); }
+            final boolean fok=ok;
+            mainHandler.post(()->{
+                if(downloadBar!=null) downloadBar.setVisibility(View.GONE);
+                if(downloadBtn!=null&&currentVideo==v) downloadBtn.setText(downloadLabel(v));
+                Toast.makeText(this,fok?"اتنزّل الصوت، تقدر تسمعه من غير نت":"التنزيل ما كملش، جرّب تاني",
+                        Toast.LENGTH_LONG).show();
+            });
+        });
+    }
+    void playOffline(final Playlist p, final Video v){
+        try{
+            saveCurrentPosition();
+            stopVocalPlayer(); noMusicOn=false;
+            audioOnlyOn=false;
+            int pos=prefs.getInt("pos_"+v.ytId,0);
+            resumePosMs=pos>5000?pos:0; resumeFromSaved=resumePosMs>0;
+            pendingResumeMs=resumePosMs; pendingResumeVideoId=resumePosMs>0?v.ytId:"";
+            videoView.setVideoPath(audioFile(v).getAbsolutePath());
+            videoView.requestFocus();
+            Toast.makeText(this,"بنشتغل من الصوت المتنزّل، من غير نت",Toast.LENGTH_SHORT).show();
+        }catch(Exception e){
+            Toast.makeText(this,"معرفناش نشغّل الصوت المتنزّل",Toast.LENGTH_LONG).show();
+        }
+    }
+    JSONArray bookmarksOf(Video v){
+        try{ return new JSONArray(prefs.getString("bm_"+v.ytId,"[]")); }
+        catch(Exception e){ return new JSONArray(); }
+    }
+    void addBookmark(final Playlist p, final Video v){
+        final int pos=currentPosMs();
+        if(pos<1000){ Toast.makeText(this,"شغّل الفيديو الأول وبعدين حط العلامة",Toast.LENGTH_SHORT).show(); return; }
+        final EditText input=new EditText(this);
+        input.setHint("اسم العلامة (اختياري)…");
+        input.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        new AlertDialog.Builder(this)
+            .setTitle("علامة مرجعية عند "+fmtDur(pos/1000))
+            .setView(input)
+            .setPositiveButton("احفظها",(d,w)->{
+                try{
+                    JSONArray arr=bookmarksOf(v);
+                    JSONObject o=new JSONObject();
+                    o.put("pos",pos);
+                    o.put("label",input.getText().toString().trim());
+                    arr.put(o);
+                    // sort by pos
+                    java.util.List<JSONObject> list=new ArrayList<>();
+                    for(int i=0;i<arr.length();i++) list.add(arr.getJSONObject(i));
+                    Collections.sort(list,(a,b)->a.optInt("pos")-b.optInt("pos"));
+                    JSONArray sorted=new JSONArray();
+                    for(JSONObject x:list) sorted.put(x);
+                    prefs.edit().putString("bm_"+v.ytId,sorted.toString()).apply();
+                    refreshBookmarks(p,v);
+                    Toast.makeText(this,"اتحفظت العلامة عند "+fmtDur(pos/1000),Toast.LENGTH_SHORT).show();
+                }catch(Exception ignored){}
+            }).setNegativeButton("إلغاء",null).show();
+    }
+    void refreshBookmarks(final Playlist p, final Video v){
+        if(bookmarkList==null) return;
+        bookmarkList.removeAllViews();
+        JSONArray arr=bookmarksOf(v);
+        if(arr.length()==0){
+            bookmarkList.addView(tv("لسه مفيش علامات. شغّل الفيديو ودوس «علامة مرجعية» عند الحتة المهمة.",14,MUTED,false));
+            return;
+        }
+        for(int i=0;i<arr.length();i++){
+            final int idx=i;
+            JSONObject o=arr.optJSONObject(i); if(o==null) continue;
+            final int pos=o.optInt("pos");
+            String label=o.optString("label","");
+            LinearLayout row=new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(rounded(CARD,BORDER,1,16));
+            row.setPadding(dp(14),dp(8),dp(14),dp(8));
+            TextView t=tv("\u2691  "+fmtDur(pos/1000)+(label.isEmpty()?"":"  ·  "+label),15,TEXT,true);
+            row.addView(t,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
+            Button del=iconButton("\u2715");
+            del.setLayoutParams(new LinearLayout.LayoutParams(dp(40),dp(40)));
+            del.setOnClickListener(view->{
+                try{ JSONArray a=bookmarksOf(v); a.remove(idx);
+                    prefs.edit().putString("bm_"+v.ytId,a.toString()).apply();
+                }catch(Exception ignored){}
+                refreshBookmarks(p,v);
+            });
+            row.addView(del);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin=dp(8); row.setLayoutParams(lp);
+            row.setOnClickListener(view->{
+                try{
+                    userSeekedToStart=pos<5000;
+                    pendingResumeMs=0; pendingResumeVideoId="";
+                    if(audioOnlyOn&&audioMp!=null&&audioPrepared) audioMp.seekTo(pos);
+                    else if(videoView!=null) videoView.seekTo(pos);
+                    if(noMusicOn) startVocalPlayer(pos);
+                    Toast.makeText(this,"رحنا لعلامتك عند "+fmtDur(pos/1000),Toast.LENGTH_SHORT).show();
+                }catch(Exception ignored){}
+            });
+            bookmarkList.addView(row);
+        }
+    }
+    void shareProgressImage(){
+        try{
+            int total=0,done=0;
+            for(Playlist pl:playlists){total+=pl.videos.size();done+=doneCount(pl);}
+            int pct=total==0?0:done*100/total;
+            Bitmap bmp=Bitmap.createBitmap(1080,1350,Bitmap.Config.ARGB_8888);
+            Canvas cv=new Canvas(bmp);
+            Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+            paint.setColor(Color.parseColor("#140B06")); cv.drawRect(0,0,1080,1350,paint);
+            paint.setColor(Color.parseColor("#3A2412"));
+            cv.drawRoundRect(new RectF(60,60,1020,1290),48,48,paint);
+            paint.setColor(Color.parseColor("#E3B94E"));
+            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(6);
+            cv.drawRoundRect(new RectF(60,60,1020,1290),48,48,paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTypeface(Typeface.DEFAULT_BOLD);
+            paint.setTextSize(84); paint.setColor(Color.parseColor("#E3B94E"));
+            cv.drawText("مهام يوتيوب",540,220,paint);
+            paint.setTextSize(200); paint.setColor(Color.parseColor("#F5E9D5"));
+            cv.drawText(pct+"%",540,470,paint);
+            paint.setTextSize(54);
+            cv.drawText("خلصت "+done+" من "+total+" فيديو",540,580,paint);
+            paint.setTextSize(50); paint.setColor(Color.parseColor("#E3B94E"));
+            cv.drawText("سلسلة أيامي: "+displayStreak()+" يوم",540,680,paint);
+            int y=800; paint.setTextSize(44); paint.setColor(Color.parseColor("#F5E9D5"));
+            for(Playlist pl:playlists){
+                if(y>1220) break;
+                int d=doneCount(pl),t=pl.videos.size();
+                if(d==0) continue;
+                cv.drawText(pl.title+": "+d+" من "+t,540,y,paint); y+=72;
+            }
+            Uri uri=null;
+            if(Build.VERSION.SDK_INT>=29){
+                android.content.ContentValues vals=new android.content.ContentValues();
+                vals.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME,
+                        "maham-progress-"+System.currentTimeMillis()+".png");
+                vals.put(android.provider.MediaStore.Images.Media.MIME_TYPE,"image/png");
+                vals.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,"Pictures/MahamYouTube");
+                uri=getContentResolver().insert(
+                        android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,vals);
+                if(uri!=null){
+                    OutputStream out=getContentResolver().openOutputStream(uri);
+                    bmp.compress(Bitmap.CompressFormat.PNG,100,out); out.close();
+                }
+            }
+            if(uri==null){ Toast.makeText(this,"معرفناش نعمل صورة التقدم",Toast.LENGTH_LONG).show(); return; }
+            Intent send=new Intent(Intent.ACTION_SEND);
+            send.setType("image/png");
+            send.putExtra(Intent.EXTRA_STREAM,uri);
+            send.putExtra(Intent.EXTRA_TEXT,"تقدمي في مهام يوتيوب: "+pct+"%");
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(send,"شارك تقدمك فين؟"));
+        }catch(Exception e){
+            Toast.makeText(this,"معرفناش نشارك صورة التقدم",Toast.LENGTH_LONG).show();
+        }
+    }
     void toggleFocus() {
         focusOn = !focusOn;
         if (playerContentScroll != null)
@@ -2090,9 +2355,22 @@ public class MainActivity extends Activity {
         focusBtn = chipButton("وضع التركيز");
         focusBtn.setOnClickListener(view -> toggleFocus());
         chipRow3.addView(focusBtn, rowLp(false));
+        LinearLayout chipRow4 = new LinearLayout(this);
+        chipRow4.setOrientation(LinearLayout.HORIZONTAL);
+        chipRow4.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        sleepBtn = chipButton(sleepLabel());
+        sleepBtn.setOnClickListener(view -> showSleepPicker());
+        chipRow4.addView(sleepBtn, rowLp(true));
+        downloadBtn = chipButton(downloadLabel(v));
+        downloadBtn.setOnClickListener(view -> onDownloadTap(p, v));
+        chipRow4.addView(downloadBtn, rowLp(false));
+        bookmarkBtn = chipButton("\u2691  علامة مرجعية");
+        bookmarkBtn.setOnClickListener(view -> addBookmark(p, v));
+        chipRow4.addView(bookmarkBtn, rowLp(false));
         chipRows.addView(chipRow1);
         chipRows.addView(chipRow2);
         chipRows.addView(chipRow3);
+        chipRows.addView(chipRow4);
         LinearLayout.LayoutParams csLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         csLp.bottomMargin = dp(4);
@@ -2119,6 +2397,23 @@ public class MainActivity extends Activity {
         secondary.setLayoutParams(secLp);
         content.addView(secondary);
 
+        downloadBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        downloadBar.setMax(100); downloadBar.setVisibility(View.GONE);
+        LinearLayout.LayoutParams dbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
+        dbLp.bottomMargin = dp(14); downloadBar.setLayoutParams(dbLp);
+        content.addView(downloadBar);
+        TextView bmTitle = tv("\u2691  علاماتي المرجعية", 17, GOLD, true);
+        bmTitle.setPadding(0, 0, 0, dp(8));
+        content.addView(bmTitle);
+        bookmarkList = new LinearLayout(this);
+        bookmarkList.setOrientation(LinearLayout.VERTICAL);
+        bookmarkList.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout.LayoutParams bmLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bmLp.bottomMargin = dp(18); bookmarkList.setLayoutParams(bmLp);
+        content.addView(bookmarkList);
+        refreshBookmarks(p, v);
         TextView noteTitle = tv("ملاحظتي على الفيديو", 17, GOLD, true);
         noteTitle.setPadding(0, 0, 0, dp(8));
         content.addView(noteTitle);
@@ -5213,7 +5508,7 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         heroTexts.setPadding(dp(14), 0, 0, 0);
         heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
-        heroTexts.addView(tv("مهام يوتيوب · نسخة 5.5", 13, MUTED, false));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 5.6", 13, MUTED, false));
         hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -5333,6 +5628,10 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        // v5.6 seamless return: remember playback state; the prepared
+        // player is kept alive (never stopped/re-extracted) so coming
+        // back resumes instantly at the same place, no reload.
+        wasPlayingBeforePause = playerActive && isCurrentlyPlaying() && !userPaused;
         saveCurrentPosition();
         super.onPause();
         CookieManager.getInstance().flush();
@@ -5412,11 +5711,42 @@ public class MainActivity extends Activity {
             }
             if (videoView != null) {
                 if (!wasPlaying) userPaused = true;
-                seekWithRetry(pos, 0);
+                // v5.6: seamless return, no reload. The in-app player
+                // stayed prepared while away; if it is already near
+                // the background position, just press play again
+                // instead of seeking (seek = buffering/reload feel).
+                int inAppPos = 0;
+                try { inAppPos = videoView.getCurrentPosition(); }
+                catch (Exception ignored) {}
+                if (pos > 0 && Math.abs(inAppPos - pos) > 4000) {
+                    seekWithRetry(pos, 0);
+                } else if (wasPlaying && !userPaused) {
+                    try { videoView.start(); } catch (Exception ignored) {}
+                    if (playPauseBtn != null) playPauseBtn.setText("\u275A\u275A");
+                    showControls(true);
+                }
             }
         } else {
             bgHandoff = false;
+            // v5.6: no background handoff (short leave / bg off):
+            // resume the same prepared player in place, no seek,
+            // no re-extraction, exact same position.
+            if (playerActive && wasPlayingBeforePause && !userPaused
+                    && videoView != null && !videoView.isPlaying()
+                    && !audioOnlyOn) {
+                try { videoView.start(); } catch (Exception ignored) {}
+                if (playPauseBtn != null) playPauseBtn.setText("\u275A\u275A");
+                if (vocalPlayer != null) vocalPlayer.setPaused(false);
+                showControls(true);
+            }
+            if (playerActive && wasPlayingBeforePause && !userPaused
+                    && audioOnlyOn && audioMp != null && audioPrepared
+                    && !audioMp.isPlaying()) {
+                try { audioMp.start(); } catch (Exception ignored) {}
+                if (playPauseBtn != null) playPauseBtn.setText("\u275A\u275A");
+            }
         }
+        wasPlayingBeforePause = false;
     }
     @Override protected void onDestroy() {
         saveCurrentPosition();
