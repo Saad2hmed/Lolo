@@ -541,7 +541,7 @@ public class MainActivity extends Activity {
         loading.setGravity(Gravity.CENTER);
         loading.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         col.addView(loading);
-        TextView ver = tv("نسخة 8.0", 13, GOLD, true);
+        TextView ver = tv("نسخة 8.1", 13, GOLD, true);
         ver.setGravity(Gravity.CENTER);
         ver.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         ver.setPadding(0, dp(34), 0, 0);
@@ -1383,7 +1383,7 @@ public class MainActivity extends Activity {
             empty.setPadding(0, dp(40), 0, dp(40));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 8.0", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.1", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 0));
     }
@@ -2506,6 +2506,55 @@ public class MainActivity extends Activity {
                     path.lineTo(ox+4.2f*u,oy+11.2f*u); path.lineTo(ox+6.2f*u,oy+9.2f*u);
                     path.lineTo(ox+9.8f*u,oy+10.4f*u); path.lineTo(ox+12.8f*u,oy+7.6f*u);
                     path.close(); c.drawPath(path,pt); break;
+                case "chevron":
+                    path.moveTo(ox+15*u,oy+5*u); path.lineTo(ox+8.5f*u,oy+12*u);
+                    path.lineTo(ox+15*u,oy+19*u); c.drawPath(path,pt); break;
+                case "moon":
+                    path.moveTo(ox+19.5f*u,oy+14.5f*u);
+                    path.cubicTo(ox+16*u,oy+17.5f*u,ox+11*u,oy+18.5f*u,ox+7.5f*u,oy+15.5f*u);
+                    path.cubicTo(ox+4.2f*u,oy+12.6f*u,ox+4.2f*u,oy+7.4f*u,ox+7.5f*u,oy+4.5f*u);
+                    path.cubicTo(ox+10.5f*u,oy+2*u,ox+14.5f*u,oy+2.2f*u,ox+17*u,oy+4.2f*u);
+                    path.cubicTo(ox+13.8f*u,oy+5.6f*u,ox+12.2f*u,oy+8.4f*u,ox+12.8f*u,oy+11.6f*u);
+                    path.cubicTo(ox+13.4f*u,oy+14.6f*u,ox+16.2f*u,oy+15.4f*u,ox+19.5f*u,oy+14.5f*u);
+                    c.drawPath(path,pt); break;
+                case "moonstar":
+                    path.moveTo(ox+17.5f*u,oy+15.5f*u);
+                    path.cubicTo(ox+14.4f*u,oy+18.2f*u,ox+9.8f*u,oy+18.8f*u,ox+6.8f*u,oy+16f*u);
+                    path.cubicTo(ox+3.8f*u,oy+13.2f*u,ox+3.8f*u,oy+8.4f*u,ox+6.8f*u,oy+5.8f*u);
+                    path.cubicTo(ox+9.4f*u,oy+3.6f*u,ox+13f*u,oy+3.8f*u,ox+15.2f*u,oy+5.4f*u);
+                    path.cubicTo(ox+12.4f*u,oy+6.8f*u,ox+11.2f*u,oy+9.4f*u,ox+11.8f*u,oy+12.2f*u);
+                    path.cubicTo(ox+12.4f*u,oy+14.8f*u,ox+14.8f*u,oy+15.8f*u,ox+17.5f*u,oy+15.5f*u);
+                    c.drawPath(path,pt);
+                    path.reset();
+                    path.moveTo(ox+18.6f*u,oy+3.4f*u);
+                    path.lineTo(ox+19.3f*u,oy+5.6f*u); path.lineTo(ox+21.4f*u,oy+6.2f*u);
+                    path.lineTo(ox+19.3f*u,oy+6.9f*u); path.lineTo(ox+18.6f*u,oy+9f*u);
+                    path.lineTo(ox+17.9f*u,oy+6.9f*u); path.lineTo(ox+15.8f*u,oy+6.2f*u);
+                    path.lineTo(ox+17.9f*u,oy+5.6f*u); path.close();
+                    c.drawPath(path,fill); break;
+                case "shield":
+                    path.moveTo(ox+12*u,oy+3.2f*u); path.lineTo(ox+18.6f*u,oy+5.6f*u);
+                    path.lineTo(ox+18.6f*u,oy+11.4f*u);
+                    path.cubicTo(ox+18.6f*u,oy+16.4f*u,ox+15.6f*u,oy+19.4f*u,ox+12*u,oy+20.8f*u);
+                    path.cubicTo(ox+8.4f*u,oy+19.4f*u,ox+5.4f*u,oy+16.4f*u,ox+5.4f*u,oy+11.4f*u);
+                    path.lineTo(ox+5.4f*u,oy+5.6f*u); path.close(); c.drawPath(path,pt);
+                    path.reset(); path.moveTo(ox+8.8f*u,oy+11.8f*u);
+                    path.lineTo(ox+11.2f*u,oy+14.2f*u); path.lineTo(ox+15.4f*u,oy+9.4f*u);
+                    c.drawPath(path,pt); break;
+                case "exit":
+                    path.moveTo(ox+10*u,oy+4.6f*u); path.lineTo(ox+5.8f*u,oy+4.6f*u);
+                    path.cubicTo(ox+4.6f*u,oy+4.6f*u,ox+3.8f*u,oy+5.4f*u,ox+3.8f*u,oy+6.6f*u);
+                    path.lineTo(ox+3.8f*u,oy+17.4f*u);
+                    path.cubicTo(ox+3.8f*u,oy+18.6f*u,ox+4.6f*u,oy+19.4f*u,ox+5.8f*u,oy+19.4f*u);
+                    path.lineTo(ox+10*u,oy+19.4f*u); c.drawPath(path,pt);
+                    c.drawLine(ox+9.4f*u,oy+12*u,ox+20.2f*u,oy+12*u,pt);
+                    path.reset(); path.moveTo(ox+16.2f*u,oy+7.6f*u);
+                    path.lineTo(ox+20.4f*u,oy+12*u); path.lineTo(ox+16.2f*u,oy+16.4f*u);
+                    c.drawPath(path,pt); break;
+                case "info":
+                    c.drawCircle(ox+12*u,oy+12*u,8.6f*u,pt);
+                    c.drawCircle(ox+12*u,oy+7.8f*u,1.25f*u,fill);
+                    c.drawLine(ox+12*u,oy+11*u,ox+12*u,oy+16.6f*u,pt); break;
                 default:
                     c.drawCircle(ox+12*u,oy+12*u,7*u,pt);
             }
@@ -3435,7 +3484,7 @@ public class MainActivity extends Activity {
         discover.setOnClickListener(v -> showPlaylists());
         banner.addView(discover);
         col.addView(banner);
-        TextView ver = tv("مهام يوتيوب · نسخة 8.0", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.1", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -4228,7 +4277,7 @@ public class MainActivity extends Activity {
         col.addView(summary);
         col.addView(challengeCard());
         col.addView(monthlyReportCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 8.0", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.1", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 3));
     }
@@ -4375,151 +4424,390 @@ public class MainActivity extends Activity {
                 .setNegativeButton("لأ", null).show();
     }
 
+    // ---------- v8.1 settings: exact mockup proportions ----------
+    int mockSetBorder() {
+        return Color.argb(lightTheme ? 130 : 100, Color.red(BORDER),
+                Color.green(BORDER), Color.blue(BORDER));
+    }
+    LinearLayout mockSetCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        card.setBackground(rounded(CARD, mockSetBorder(), 1, 16));
+        card.setPadding(dp(14), dp(4), dp(14), dp(4));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        card.setLayoutParams(lp);
+        return card;
+    }
+    View mockSetDivider() {
+        View d = new View(this);
+        d.setBackgroundColor(BORDER);
+        d.setAlpha(0.20f);
+        d.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
+        return d;
+    }
+    TextView mockSetLabel(String text) {
+        TextView t = tv(text, 13, MUTED, false);
+        t.setPadding(dp(4), dp(17), dp(4), dp(8));
+        return t;
+    }
+    FrameLayout mockSetIcon(String icon) {
+        FrameLayout f = new FrameLayout(this);
+        f.setBackground(rounded(Color.argb(70, Color.red(CHIP_BG),
+                Color.green(CHIP_BG), Color.blue(CHIP_BG)),
+                mockSetBorder(), 1, 999));
+        IconView iv = new IconView(icon, GOLD);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(19), dp(19));
+        lp.gravity = Gravity.CENTER; f.addView(iv, lp);
+        f.setLayoutParams(new LinearLayout.LayoutParams(dp(38), dp(38)));
+        return f;
+    }
+    LinearLayout mockSetTexts(String title, String subtitle) {
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        TextView t = tv(title, 15, TEXT, true);
+        t.setIncludeFontPadding(false);
+        texts.addView(t);
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView sub = tv(subtitle, 11.5f, MUTED, false);
+            sub.setIncludeFontPadding(false);
+            sub.setPadding(0, dp(3), 0, 0);
+            texts.addView(sub);
+        }
+        return texts;
+    }
+    LinearLayout mockSetRow(String icon, String title, String subtitle,
+                            boolean chevron, View.OnClickListener action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(subtitle == null || subtitle.isEmpty() ? 50 : 57));
+        row.setPadding(0, dp(7), 0, dp(7));
+        row.setForeground(ripple()); row.setClickable(true);
+        FrameLayout badge = mockSetIcon(icon);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        bLp.setMarginEnd(dp(12)); badge.setLayoutParams(bLp);
+        row.addView(badge);
+        row.addView(mockSetTexts(title, subtitle),
+                new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (chevron) {
+            IconView ch = new IconView("chevron", MUTED);
+            row.addView(ch, new LinearLayout.LayoutParams(dp(17), dp(17)));
+        }
+        row.setOnClickListener(action);
+        return row;
+    }
+    // gold ON pill exactly like the mockup: ON inside, cream knob right
+    FrameLayout mockGoldToggle(boolean checked, final ToggleAction action) {
+        final FrameLayout pill = new FrameLayout(this);
+        pill.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        pill.setClickable(true);
+        pill.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(27)));
+        final TextView onTxt = new TextView(this);
+        onTxt.setTextSize(9); onTxt.setTypeface(Typeface.DEFAULT_BOLD);
+        onTxt.setIncludeFontPadding(false);
+        onTxt.setGravity(Gravity.CENTER_VERTICAL);
+        pill.addView(onTxt, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        final View knob = new View(this);
+        pill.addView(knob, new FrameLayout.LayoutParams(dp(21), dp(21)));
+        final boolean[] state = {checked};
+        final Runnable render = () -> {
+            boolean on = state[0];
+            pill.setBackground(on ? goldGradient(999)
+                    : rounded(Color.parseColor(lightTheme ? "#E7DCC4" : "#3A2A1A"),
+                            mockSetBorder(), 1, 999));
+            onTxt.setText(on ? "ON" : "OFF");
+            onTxt.setTextColor(on ? ON_GOLD : MUTED);
+            onTxt.setPadding(on ? dp(8) : 0, 0, on ? 0 : dp(6), 0);
+            onTxt.setGravity((on ? Gravity.LEFT : Gravity.RIGHT)
+                    | Gravity.CENTER_VERTICAL);
+            GradientDrawable kd = new GradientDrawable();
+            kd.setShape(GradientDrawable.OVAL);
+            kd.setColor(Color.parseColor(on ? "#FFF6E0"
+                    : (lightTheme ? "#FFFFFF" : "#CBB79A")));
+            knob.setBackground(kd);
+            knob.setElevation(dp(2));
+            FrameLayout.LayoutParams kLp =
+                    (FrameLayout.LayoutParams) knob.getLayoutParams();
+            kLp.gravity = (on ? Gravity.RIGHT : Gravity.LEFT)
+                    | Gravity.CENTER_VERTICAL;
+            kLp.leftMargin = dp(3); kLp.rightMargin = dp(3);
+            knob.setLayoutParams(kLp);
+            pill.setContentDescription(on ? "شغال" : "مطفي");
+        };
+        render.run();
+        pill.setOnClickListener(v -> {
+            v.performHapticFeedback(
+                    android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+            state[0] = !state[0];
+            render.run();
+            action.run(state[0]);
+        });
+        return pill;
+    }
+    LinearLayout mockSetToggleRow(String icon, String title, String subtitle,
+                                  boolean checked, ToggleAction action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(subtitle == null || subtitle.isEmpty() ? 50 : 57));
+        row.setPadding(0, dp(7), 0, dp(7));
+        FrameLayout badge = mockSetIcon(icon);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        bLp.setMarginEnd(dp(12)); badge.setLayoutParams(bLp);
+        row.addView(badge);
+        row.addView(mockSetTexts(title, subtitle),
+                new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final FrameLayout pill = mockGoldToggle(checked, action);
+        row.addView(pill);
+        row.setOnClickListener(v -> pill.performClick());
+        return row;
+    }
+    LinearLayout mockSetValueRow(String icon, String title, String value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(50));
+        row.setPadding(0, dp(7), 0, dp(7));
+        FrameLayout badge = mockSetIcon(icon);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        bLp.setMarginEnd(dp(12)); badge.setLayoutParams(bLp);
+        row.addView(badge);
+        row.addView(mockSetTexts(title, null),
+                new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView v = tv(value, 14.5f, GOLD, true);
+        v.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_END);
+        row.addView(v);
+        return row;
+    }
+    LinearLayout mockSetOrnament(int lineDp) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        row.setGravity(Gravity.CENTER);
+        View l1 = new View(this);
+        l1.setBackgroundColor(BORDER); l1.setAlpha(0.55f);
+        row.addView(l1, new LinearLayout.LayoutParams(dp(lineDp), Math.max(1, dp(1))));
+        TextView diamond = tv("\u2726", 10, GOLD, true);
+        diamond.setGravity(Gravity.CENTER);
+        diamond.setPadding(dp(8), 0, dp(8), 0);
+        row.addView(diamond);
+        View l2 = new View(this);
+        l2.setBackgroundColor(BORDER); l2.setAlpha(0.55f);
+        row.addView(l2, new LinearLayout.LayoutParams(dp(lineDp), Math.max(1, dp(1))));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        row.setLayoutParams(lp);
+        return row;
+    }
+    void mockSetCollapsible(LinearLayout col, String icon, String title,
+                            LinearLayout content) {
+        LinearLayout card = mockSetCard();
+        LinearLayout.LayoutParams cLp = (LinearLayout.LayoutParams)
+                card.getLayoutParams();
+        cLp.bottomMargin = dp(12); card.setLayoutParams(cLp);
+        content.setVisibility(View.GONE);
+        content.setPadding(0, 0, 0, dp(6));
+        card.addView(mockSetRow(icon, title, null, true, v -> {
+            content.setVisibility(content.getVisibility() == View.VISIBLE
+                    ? View.GONE : View.VISIBLE);
+        }));
+        card.addView(content);
+        col.addView(card);
+    }
+    LinearLayout mockSetContent() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        return c;
+    }
+
     void showSettings() {
         rememberScreen("settings", -1);
         screen = 0; currentPlaylist = null; currentVideo = null;
         LinearLayout col = column();
-        col.setPadding(dp(18), dp(20), dp(18), dp(28));
+        col.setPadding(dp(18), dp(14), dp(18), dp(24));
         int total = 0, done = 0;
         for (Playlist p : playlists) { total += p.videos.size(); done += doneCount(p); }
-        // v8.0 settings exactly like the approved mockup: title right,
-        // one outline circle back button left, ornament under title,
-        // profile card, unlabeled first group, section labels outside
-        // thin-gold-border group cards, outline circle row icons,
-        // gold toggle pills, red-outline bottom button, version.
-        LinearLayout setTitleRow = new LinearLayout(this);
-        setTitleRow.setOrientation(LinearLayout.HORIZONTAL);
-        setTitleRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        setTitleRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        stLp.bottomMargin = dp(2); setTitleRow.setLayoutParams(stLp);
-        setTitleRow.addView(tv("الإعدادات", 30, TEXT, true),
-                new LinearLayout.LayoutParams(0,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        FrameLayout backBtn = iconBadge("arrow", 46, 23, GOLD, CARD, 999);
+
+        // title right + small outline circle back left, like the mockup
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = tv("الإعدادات", 26, TEXT, true);
+        title.setIncludeFontPadding(false);
+        titleRow.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        FrameLayout backBtn = new FrameLayout(this);
+        backBtn.setBackground(rounded(Color.TRANSPARENT, mockSetBorder(), 1, 999));
         backBtn.setForeground(ripple()); backBtn.setClickable(true);
         backBtn.setContentDescription("رجوع للرئيسية");
+        IconView backIcon = new IconView("chevron", GOLD);
+        FrameLayout.LayoutParams biLp = new FrameLayout.LayoutParams(dp(18), dp(18));
+        biLp.gravity = Gravity.CENTER; backBtn.addView(backIcon, biLp);
         backBtn.setOnClickListener(v -> showHome());
-        setTitleRow.addView(backBtn, new LinearLayout.LayoutParams(dp(46), dp(46)));
-        col.addView(setTitleRow);
-        col.addView(ornamentDivider());
+        titleRow.addView(backBtn, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        col.addView(titleRow);
+        LinearLayout orn = mockSetOrnament(46);
+        LinearLayout.LayoutParams ornLp = (LinearLayout.LayoutParams)
+                orn.getLayoutParams();
+        ornLp.topMargin = dp(7); ornLp.bottomMargin = dp(15);
+        orn.setLayoutParams(ornLp);
+        col.addView(orn);
 
-        // profile card: gold-ring avatar, name, sub, one outline gold
-        // crown chip, chevron; level progress bar at its bottom.
+        // compact profile card: gold-ring avatar, name, one sub line,
+        // outline crown chip, chevron left (no progress bar inside)
         LinearLayout profile = new LinearLayout(this);
-        profile.setOrientation(LinearLayout.VERTICAL);
+        profile.setOrientation(LinearLayout.HORIZONTAL);
         profile.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        profile.setBackground(gradientHero());
-        profile.setElevation(dp(6));
-        profile.setPadding(dp(18), dp(16), dp(18), dp(16));
+        profile.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable profBg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{HERO2, CARD_NEXT, CARD});
+        profBg.setCornerRadius(dp(16));
+        profBg.setStroke(Math.max(1, dp(1)), Color.argb(150, Color.red(GOLD),
+                Color.green(GOLD), Color.blue(GOLD)));
+        profile.setBackground(profBg);
+        profile.setPadding(dp(14), dp(13), dp(14), dp(13));
         LinearLayout.LayoutParams profLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        profLp.bottomMargin = dp(16); profile.setLayoutParams(profLp);
-        LinearLayout profRow = new LinearLayout(this);
-        profRow.setOrientation(LinearLayout.HORIZONTAL);
-        profRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        profRow.setGravity(Gravity.CENTER_VERTICAL);
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        profLp.bottomMargin = dp(14); profile.setLayoutParams(profLp);
         FrameLayout avatar = new FrameLayout(this);
         GradientDrawable avBg = new GradientDrawable();
         avBg.setShape(GradientDrawable.OVAL);
-        avBg.setColor(GOLD); avBg.setStroke(dp(2), TEXT);
+        avBg.setColor(CARD_NEXT);
+        avBg.setStroke(Math.max(2, dp(1)), GOLD);
         avatar.setBackground(avBg);
-        avatar.setElevation(dp(4));
-        TextView avLetter = tv("س", 28, ON_GOLD, true);
+        TextView avLetter = tv("س", 23, GOLD, true);
         avLetter.setGravity(Gravity.CENTER);
         avLetter.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         avLetter.setIncludeFontPadding(false);
-        FrameLayout.LayoutParams avLp = new FrameLayout.LayoutParams(dp(64), dp(64));
+        FrameLayout.LayoutParams avLp = new FrameLayout.LayoutParams(dp(56), dp(56));
         avLp.gravity = Gravity.CENTER;
         avatar.addView(avLetter, avLp);
-        LinearLayout.LayoutParams avatarLp = new LinearLayout.LayoutParams(dp(68), dp(68));
-        avatarLp.setMarginEnd(dp(14));
-        profRow.addView(avatar, avatarLp);
+        LinearLayout.LayoutParams avatarLp =
+                new LinearLayout.LayoutParams(dp(56), dp(56));
+        avatarLp.setMarginEnd(dp(12));
+        profile.addView(avatar, avatarLp);
         LinearLayout profTexts = new LinearLayout(this);
         profTexts.setOrientation(LinearLayout.VERTICAL);
         profTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        profTexts.addView(tv("سعد", 23, TEXT, true));
+        TextView profName = tv("سعد", 18, TEXT, true);
+        profName.setIncludeFontPadding(false);
+        profTexts.addView(profName);
         TextView profSub = tv("خلصت " + done + " من " + total + " فيديو · "
-                + (total == 0 ? 0 : done * 100 / total) + "%"
-                + " · سلسلة أيامك " + displayStreak() + " يوم", 13.5f, MUTED, false);
-        profSub.setPadding(0, dp(3), 0, dp(9));
+                + (total == 0 ? 0 : done * 100 / total) + "%",
+                12, MUTED, false);
+        profSub.setIncludeFontPadding(false);
+        profSub.setPadding(0, dp(4), 0, dp(7));
         profTexts.addView(profSub);
-        LinearLayout profPills = new LinearLayout(this);
-        profPills.setOrientation(LinearLayout.HORIZONTAL);
-        profPills.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        TextView crownChip = metaPill("♛ مستوى " + levelOf() + " · "
-                + levelName() + " · " + pointsTotal() + " نقطة", false);
-        profPills.addView(crownChip);
-        profTexts.addView(profPills);
-        profRow.addView(profTexts, new LinearLayout.LayoutParams(0,
+        LinearLayout crownChip = new LinearLayout(this);
+        crownChip.setOrientation(LinearLayout.HORIZONTAL);
+        crownChip.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        crownChip.setGravity(Gravity.CENTER_VERTICAL);
+        crownChip.setBackground(rounded(Color.argb(36, Color.red(GOLD),
+                Color.green(GOLD), Color.blue(GOLD)),
+                Color.argb(130, Color.red(GOLD), Color.green(GOLD),
+                        Color.blue(GOLD)), 1, 999));
+        crownChip.setPadding(dp(10), dp(4), dp(10), dp(4));
+        IconView crownIcon = new IconView("crown", GOLD);
+        LinearLayout.LayoutParams ciLp =
+                new LinearLayout.LayoutParams(dp(14), dp(14));
+        ciLp.setMarginEnd(dp(6)); crownChip.addView(crownIcon, ciLp);
+        TextView crownTxt = tv("مستوى " + levelOf() + " · " + levelName()
+                + " · " + pointsTotal() + " نقطة", 11.5f, GOLD, true);
+        crownTxt.setIncludeFontPadding(false);
+        crownChip.addView(crownTxt);
+        LinearLayout chipWrap = new LinearLayout(this);
+        chipWrap.setOrientation(LinearLayout.HORIZONTAL);
+        chipWrap.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        chipWrap.addView(crownChip);
+        profTexts.addView(chipWrap);
+        profile.addView(profTexts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        IconView profArrow = new IconView("arrow", MUTED);
-        profRow.addView(profArrow, new LinearLayout.LayoutParams(dp(24), dp(24)));
-        profile.addView(profRow);
-        int inLevel = pointsTotal() % 100;
-        ProgressBar lvlBar = goldBar(100, inLevel);
-        LinearLayout.LayoutParams lvlLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(8));
-        lvlLp.topMargin = dp(14); lvlLp.bottomMargin = dp(7);
-        profile.addView(lvlBar, lvlLp);
-        LinearLayout lvlRow = new LinearLayout(this);
-        lvlRow.setOrientation(LinearLayout.HORIZONTAL);
-        lvlRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        lvlRow.addView(tv("فاضل " + (100 - inLevel) + " نقطة للمستوى "
-                + (levelOf() + 1), 13.5f, GOLD, true),
-                new LinearLayout.LayoutParams(0,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        lvlRow.addView(tv(inLevel + " / 100", 13.5f, MUTED, false));
-        profile.addView(lvlRow);
+        IconView profArrow = new IconView("chevron", MUTED);
+        profile.addView(profArrow, new LinearLayout.LayoutParams(dp(17), dp(17)));
         profile.setClickable(true); profile.setForeground(ripple());
         profile.setOnClickListener(v -> showStats());
         col.addView(profile);
 
-        // first group (no label, like the mockup)
-        LinearLayout firstGroup = designedCard();
-        firstGroup.addView(settingActionRow("user", "الملف الشخصي",
-                "تقدمك ومستواك ونقاطك", v -> showStats()));
-        firstGroup.addView(divider());
-        firstGroup.addView(settingActionRow("lock", "الحساب والأمان",
-                "تسجيل دخول يوتيوب عشان مشاهداتك تتحسب في سجلك",
-                v -> showSignIn()));
-        firstGroup.addView(divider());
-        firstGroup.addView(settingActionRow("share", "شارك تقدمي كصورة",
-                "صورة فيها نسبتك وسلسلة أيامك وقوائمك",
-                v -> shareProgressImage()));
+        // first group, no label: profile / account / notifications ON
+        LinearLayout firstGroup = mockSetCard();
+        firstGroup.addView(mockSetRow("user", "الملف الشخصي",
+                "تقدمك ومستواك ونقاطك", false, v -> showStats()));
+        firstGroup.addView(mockSetDivider());
+        firstGroup.addView(mockSetRow("shield", "الحساب والأمان",
+                "تسجيل دخول يوتيوب لمشاهداتك", false, v -> showSignIn()));
+        firstGroup.addView(mockSetDivider());
+        firstGroup.addView(mockSetToggleRow("bell", "الإشعارات",
+                "إدارة التنبيهات والتذكير",
+                prefs.getBoolean("reminder_on", false), on -> {
+                    prefs.edit().putBoolean("reminder_on", on).apply();
+                    if (on) requestNotificationPermission();
+                    scheduleReminder();
+                    Toast.makeText(this, on ? "هنفكرك كل يوم بفيديو النهاردة"
+                            : "التذكير وقف", Toast.LENGTH_SHORT).show();
+                }));
         col.addView(firstGroup);
 
-        col.addView(mockSectionLabel("التفضيلات"));
-        LinearLayout look = designedCard();
+        // التفضيلات: appearance / accent colour / dark mode ON
+        col.addView(mockSetLabel("التفضيلات"));
         String[] themeLabels = {"حسب التليفون", "ليلي", "نهاري"};
         int curTheme = prefs.getInt("theme_mode", 0);
-        look.addView(settingActionRow("palette", "المظهر",
-                themeLabels[curTheme] + " · بيتطبق على التطبيق كله على طول",
-                v -> Toast.makeText(this,
-                        "اختار المظهر من الزراير اللي تحت",
-                        Toast.LENGTH_SHORT).show()));
+        String[] accentLabels = {"ذهبي", "بني", "تركوازي", "بنفسجي", "أزرق", "أحمر"};
+        String[] accentHex = {"#E3B94E", "#C98A4B", "#2DD4BF", "#C084FC", "#60A5FA", "#F87171"};
+        int curAccent = prefs.getInt("accent_idx", 0);
+        LinearLayout look = mockSetCard();
+        final LinearLayout lookPanel = mockSetContent();
+        lookPanel.setVisibility(View.GONE);
+        lookPanel.setPadding(0, dp(4), 0, dp(8));
+        View.OnClickListener togglePanel = v -> lookPanel.setVisibility(
+                lookPanel.getVisibility() == View.VISIBLE
+                        ? View.GONE : View.VISIBLE);
+        look.addView(mockSetRow("moon", "المظهر",
+                themeLabels[curTheme], true, togglePanel));
+        look.addView(mockSetDivider());
+        look.addView(mockSetRow("palette", "لون التطبيق",
+                accentLabels[curAccent], true, togglePanel));
+        // expandable theme + accent controls, hidden at first sight
         LinearLayout themeRow = new LinearLayout(this);
         themeRow.setOrientation(LinearLayout.HORIZONTAL);
         themeRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        themeRow.setBackground(rounded(CHIP_BG, BORDER, 1, 16));
-        themeRow.setPadding(dp(5), dp(5), dp(5), dp(5));
+        themeRow.setBackground(rounded(CHIP_BG, mockSetBorder(), 1, 12));
+        themeRow.setPadding(dp(4), dp(4), dp(4), dp(4));
         LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        thLp.topMargin = dp(4); thLp.bottomMargin = dp(6);
+        thLp.topMargin = dp(8); thLp.bottomMargin = dp(10);
         themeRow.setLayoutParams(thLp);
         for (int i = 0; i < 3; i++) {
             final int mode = i;
-            TextView tb = tv(themeLabels[i], 15, curTheme == i ? ON_GOLD : MUTED, true);
+            TextView tb = tv(themeLabels[i], 14,
+                    curTheme == i ? ON_GOLD : MUTED, true);
             tb.setGravity(Gravity.CENTER);
             tb.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
             tb.setIncludeFontPadding(false);
-            tb.setPadding(0, dp(12), 0, dp(12));
-            if (curTheme == i) tb.setBackground(goldGradient(12));
+            tb.setPadding(0, dp(9), 0, dp(9));
+            if (curTheme == i) tb.setBackground(goldGradient(9));
             tb.setClickable(true);
             tb.setOnClickListener(v -> {
-                v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+                v.performHapticFeedback(
+                        android.view.HapticFeedbackConstants.KEYBOARD_TAP);
                 prefs.edit().putInt("theme_mode", mode)
                         .putBoolean("reopen_settings", true).commit();
                 recreate();
@@ -4527,14 +4815,7 @@ public class MainActivity extends Activity {
             themeRow.addView(tb, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
-        look.addView(themeRow);
-        look.addView(divider());
-        TextView accentTitle = tv("لون التطبيق", 16, TEXT, true);
-        accentTitle.setPadding(0, dp(14), 0, dp(10));
-        look.addView(accentTitle);
-        String[] accentLabels = {"ذهبي", "بني", "تركوازي", "بنفسجي", "أزرق", "أحمر"};
-        String[] accentHex = {"#E3B94E", "#C98A4B", "#2DD4BF", "#C084FC", "#60A5FA", "#F87171"};
-        int curAccent = prefs.getInt("accent_idx", 0);
+        lookPanel.addView(themeRow);
         LinearLayout accentRow = new LinearLayout(this);
         accentRow.setOrientation(LinearLayout.HORIZONTAL);
         accentRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -4546,28 +4827,29 @@ public class MainActivity extends Activity {
             cell.setGravity(Gravity.CENTER_HORIZONTAL);
             cell.setClickable(true);
             cell.setForeground(ripple());
-            cell.setPadding(0, dp(4), 0, dp(4));
+            cell.setPadding(0, dp(3), 0, dp(3));
             FrameLayout circ = new FrameLayout(this);
             GradientDrawable cd = new GradientDrawable();
             cd.setShape(GradientDrawable.OVAL);
             cd.setColor(Color.parseColor(accentHex[i]));
-            if (curAccent == i) cd.setStroke(dp(3), TEXT);
+            if (curAccent == i) cd.setStroke(Math.max(2, dp(2)), TEXT);
             circ.setBackground(cd);
-            circ.setElevation(dp(3));
             if (curAccent == i) {
                 IconView ck = new IconView("check", ON_GOLD);
-                FrameLayout.LayoutParams ckLp = new FrameLayout.LayoutParams(dp(24), dp(24));
+                FrameLayout.LayoutParams ckLp =
+                        new FrameLayout.LayoutParams(dp(20), dp(20));
                 ckLp.gravity = Gravity.CENTER; circ.addView(ck, ckLp);
             }
-            cell.addView(circ, new LinearLayout.LayoutParams(dp(44), dp(44)));
-            TextView lb = tv(accentLabels[i], 12.5f,
+            cell.addView(circ, new LinearLayout.LayoutParams(dp(38), dp(38)));
+            TextView lb = tv(accentLabels[i], 11.5f,
                     curAccent == i ? GOLD : MUTED, curAccent == i);
             lb.setGravity(Gravity.CENTER);
             lb.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
-            lb.setPadding(0, dp(6), 0, 0);
+            lb.setPadding(0, dp(5), 0, 0);
             cell.addView(lb);
             cell.setOnClickListener(v -> {
-                v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+                v.performHapticFeedback(
+                        android.view.HapticFeedbackConstants.KEYBOARD_TAP);
                 prefs.edit().putInt("accent_idx", idx)
                         .putBoolean("reopen_settings", true).commit();
                 recreate();
@@ -4575,9 +4857,116 @@ public class MainActivity extends Activity {
             accentRow.addView(cell, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
-        look.addView(accentRow);
-        look.addView(divider());
-        look.addView(settingToggleRow("sparkle", "صورة في صورة تلقائي",
+        lookPanel.addView(accentRow);
+        look.addView(lookPanel);
+        look.addView(mockSetDivider());
+        look.addView(mockSetToggleRow("moonstar", "الوضع الداكن", null,
+                !lightTheme, on -> {
+                    prefs.edit().putInt("theme_mode", on ? 1 : 2)
+                            .putBoolean("reopen_settings", true).commit();
+                    recreate();
+                }));
+        col.addView(look);
+
+        // الدعم وعن التطبيق: four single-line rows with chevrons
+        col.addView(mockSetLabel("الدعم وعن التطبيق"));
+        LinearLayout support = mockSetCard();
+        support.addView(mockSetRow("download", "تنزيلاتي", null, true,
+                v -> showDownloads()));
+        support.addView(mockSetDivider());
+        support.addView(mockSetRow("list", "ترتيب قوائمك بالسحب", null, true,
+                v -> showReorderPlaylists()));
+        support.addView(mockSetDivider());
+        support.addView(mockSetRow("share", "شارك تقدمي كصورة", null, true,
+                v -> shareProgressImage()));
+        support.addView(mockSetDivider());
+        support.addView(mockSetRow("refresh", "حدّث القوائم من يوتيوب", null,
+                true, v -> refreshPlaylistsFromYouTube()));
+        col.addView(support);
+
+        // red-outline bottom button like the mockup (exit settings)
+        LinearLayout exitBtn = new LinearLayout(this);
+        exitBtn.setOrientation(LinearLayout.HORIZONTAL);
+        exitBtn.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        exitBtn.setGravity(Gravity.CENTER);
+        exitBtn.setMinimumHeight(dp(50));
+        int exitRed = Color.parseColor(lightTheme ? "#B91C1C" : "#F87171");
+        exitBtn.setBackground(rounded(Color.argb(24, Color.red(exitRed),
+                Color.green(exitRed), Color.blue(exitRed)),
+                Color.argb(170, Color.red(exitRed), Color.green(exitRed),
+                        Color.blue(exitRed)), 1, 12));
+        exitBtn.setPadding(dp(16), dp(13), dp(16), dp(13));
+        exitBtn.setForeground(ripple()); exitBtn.setClickable(true);
+        IconView exitIcon = new IconView("exit", exitRed);
+        LinearLayout.LayoutParams eiLp =
+                new LinearLayout.LayoutParams(dp(19), dp(19));
+        eiLp.setMarginEnd(dp(9)); exitBtn.addView(exitIcon, eiLp);
+        TextView exitTxt = tv("رجوع للرئيسية", 15.5f, exitRed, true);
+        exitTxt.setIncludeFontPadding(false);
+        exitBtn.addView(exitTxt);
+        LinearLayout.LayoutParams exitLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        exitLp.topMargin = dp(16); exitLp.bottomMargin = dp(14);
+        exitBtn.setLayoutParams(exitLp);
+        exitBtn.setOnClickListener(v -> showHome());
+        col.addView(exitBtn);
+
+        // footer: ornament, app name, version (like the mockup)
+        col.addView(mockSetOrnament(34));
+        TextView footName = tv("مهام يوتيوب", 14.5f, TEXT, true);
+        footName.setGravity(Gravity.CENTER);
+        footName.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        footName.setIncludeFontPadding(false);
+        footName.setPadding(0, dp(7), 0, dp(3));
+        col.addView(footName);
+        TextView footVer = tv("الإصدار 8.1", 11.5f, MUTED, false);
+        footVer.setGravity(Gravity.CENTER);
+        footVer.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        footVer.setIncludeFontPadding(false);
+        col.addView(footVer);
+
+        // everything else stays reachable below, collapsed, same style
+        col.addView(mockSetLabel("المزيد من الإعدادات"));
+        int remH = prefs.getInt("reminder_hour", 20);
+        int remM = prefs.getInt("reminder_min", 0);
+        LinearLayout notifExtra = mockSetContent();
+        notifExtra.addView(mockSetDivider());
+        notifExtra.addView(mockSetRow("clock", "وقت التذكير",
+                String.format(Locale.US, "%02d:%02d · دوس عشان تغيّره", remH, remM),
+                true, v -> new TimePickerDialog(this, (tp, h, m) -> {
+                    prefs.edit().putInt("reminder_hour", h)
+                            .putInt("reminder_min", m).apply();
+                    scheduleReminder(); showSettings();
+                }, prefs.getInt("reminder_hour", 20),
+                        prefs.getInt("reminder_min", 0), false).show()));
+        notifExtra.addView(mockSetDivider());
+        notifExtra.addView(mockSetToggleRow("bell", "تنبيه لو ما فتحتش التطبيق",
+                "بعد يومين من غير فتح",
+                prefs.getBoolean("inactivity_on", false), on -> {
+                    prefs.edit().putBoolean("inactivity_on", on)
+                            .putLong("last_open_ms", System.currentTimeMillis())
+                            .apply();
+                    if (on) requestNotificationPermission();
+                    scheduleInactivity();
+                    Toast.makeText(this, on
+                            ? "هنبهك لو عدى يومين من غير ما تفتح التطبيق"
+                            : "تنبيه عدم الفتح وقف", Toast.LENGTH_SHORT).show();
+                }));
+        notifExtra.addView(mockSetDivider());
+        notifExtra.addView(mockSetToggleRow("flag", "تنبيه قبل نهاية الفيديو",
+                "قبل النهاية بدقيقة",
+                prefs.getBoolean("end_alert_on", true), on -> {
+                    prefs.edit().putBoolean("end_alert_on", on).apply();
+                    Toast.makeText(this, on ? "هنبهك قبل نهاية الفيديو بدقيقة"
+                            : "تنبيه نهاية الفيديو وقف",
+                            Toast.LENGTH_SHORT).show();
+                }));
+        mockSetCollapsible(col, "bell", "تنبيهات إضافية", notifExtra);
+
+        LinearLayout watchExtra = mockSetContent();
+        watchExtra.addView(mockSetDivider());
+        watchExtra.addView(mockSetToggleRow("sparkle", "صورة في صورة تلقائي",
                 pipSupported()
                         ? "لو خرجت والفيديو شغال يكمل في نافذة صغيرة"
                         : "مش متاحة على الموبايل ده",
@@ -4589,91 +4978,42 @@ public class MainActivity extends Activity {
                             : "صورة في صورة التلقائية وقفت",
                             Toast.LENGTH_SHORT).show();
                 }));
-        look.addView(divider());
-        look.addView(settingActionRow("download", "تنزيلاتي",
-                downloadsSummary() + " · تشتغل من غير نت",
+        watchExtra.addView(mockSetDivider());
+        watchExtra.addView(mockSetRow("download", "تنزيلاتي",
+                downloadsSummary() + " · تشتغل من غير نت", true,
                 v -> showDownloads()));
-        look.addView(divider());
-        look.addView(settingActionRow("list", "رتّب قوائمك بالسحب",
-                "اسحب أي قائمة وحطها في مكانها",
-                v -> showReorderPlaylists()));
-        col.addView(look);
+        mockSetCollapsible(col, "play", "المشاهدة والتنزيلات", watchExtra);
 
-        col.addView(mockSectionLabel("الإشعارات"));
-        LinearLayout notif = designedCard();
-        int remH = prefs.getInt("reminder_hour", 20);
-        int remM = prefs.getInt("reminder_min", 0);
-        notif.addView(settingToggleRow("bell", "الإشعارات",
-                "تذكير يومي بفيديو النهاردة",
-                prefs.getBoolean("reminder_on", false), on -> {
-                    prefs.edit().putBoolean("reminder_on", on).apply();
-                    if (on) requestNotificationPermission();
-                    scheduleReminder();
-                    Toast.makeText(this, on ? "هنفكرك كل يوم بفيديو النهاردة" : "التذكير وقف",
-                            Toast.LENGTH_SHORT).show();
-                }));
-        notif.addView(divider());
-        notif.addView(settingActionRow("clock", "وقت التذكير",
-                String.format(Locale.US, "%02d:%02d · دوس عشان تغيّره", remH, remM),
-                v -> new TimePickerDialog(this, (tp, h, m) -> {
-                    prefs.edit().putInt("reminder_hour", h).putInt("reminder_min", m).apply();
-                    scheduleReminder(); showSettings();
-                }, prefs.getInt("reminder_hour", 20),
-                        prefs.getInt("reminder_min", 0), false).show()));
-        notif.addView(divider());
-        notif.addView(settingToggleRow("bell", "تنبيه لو ما فتحتش التطبيق",
-                "بعد يومين من غير فتح",
-                prefs.getBoolean("inactivity_on", false), on -> {
-                    prefs.edit().putBoolean("inactivity_on", on)
-                            .putLong("last_open_ms", System.currentTimeMillis()).apply();
-                    if (on) requestNotificationPermission();
-                    scheduleInactivity();
-                    Toast.makeText(this, on
-                            ? "هنبهك لو عدى يومين من غير ما تفتح التطبيق"
-                            : "تنبيه عدم الفتح وقف", Toast.LENGTH_SHORT).show();
-                }));
-        notif.addView(divider());
-        notif.addView(settingToggleRow("flag", "تنبيه قبل نهاية الفيديو",
-                "قبل النهاية بدقيقة",
-                prefs.getBoolean("end_alert_on", true), on -> {
-                    prefs.edit().putBoolean("end_alert_on", on).apply();
-                    Toast.makeText(this, on ? "هنبهك قبل نهاية الفيديو بدقيقة"
-                            : "تنبيه نهاية الفيديو وقف", Toast.LENGTH_SHORT).show();
-                }));
-        col.addView(notif);
-
-        col.addView(mockSectionLabel("قوائمك وبياناتك"));
-        LinearLayout data = designedCard();
-        data.addView(settingActionRow("refresh", "حدّث القوائم من يوتيوب",
-                "يضيف أي فيديو جديد لقوائمك",
-                v -> refreshPlaylistsFromYouTube()));
-        data.addView(divider());
-        data.addView(settingActionRow("upload", "صدّر نسخة احتياطية",
-                "ابعتها لنفسك واحفظها في مكان أمين", v -> {
+        LinearLayout dataExtra = mockSetContent();
+        dataExtra.addView(mockSetDivider());
+        dataExtra.addView(mockSetRow("upload", "صدّر نسخة احتياطية",
+                "ابعتها لنفسك واحفظها في مكان أمين", true, v -> {
                     Intent send = new Intent(Intent.ACTION_SEND);
                     send.setType("application/json");
                     send.putExtra(Intent.EXTRA_SUBJECT, "نسخة احتياطية مهام يوتيوب");
                     send.putExtra(Intent.EXTRA_TEXT, exportBackup());
-                    startActivity(Intent.createChooser(send, "ابعت النسخة الاحتياطية فين؟"));
+                    startActivity(Intent.createChooser(send,
+                            "ابعت النسخة الاحتياطية فين؟"));
                 }));
-        data.addView(divider());
-        data.addView(settingActionRow("download", "استرجع نسخة احتياطية من ملف",
-                "علاماتك ومواضعك وسلسلة أيامك يرجعوا", v -> {
+        dataExtra.addView(mockSetDivider());
+        dataExtra.addView(mockSetRow("download", "استرجع نسخة احتياطية من ملف",
+                "علاماتك ومواضعك وسلسلة أيامك يرجعوا", true, v -> {
                     Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                    pick.setType("*/*"); pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.setType("*/*");
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
                     try { startActivityForResult(pick, 991); }
                     catch (Exception e) {
                         Toast.makeText(this, "معرفناش نفتح اختيار الملفات",
                                 Toast.LENGTH_LONG).show();
                     }
                 }));
-        data.addView(divider());
-        data.addView(settingActionRow("archive", "استرجع آخر نسخة تلقائية",
-                weeklyBackupLabel() + " · بتتعمل كل أسبوع لوحدها",
+        dataExtra.addView(mockSetDivider());
+        dataExtra.addView(mockSetRow("archive", "استرجع آخر نسخة تلقائية",
+                weeklyBackupLabel() + " · بتتعمل كل أسبوع لوحدها", true,
                 v -> restoreWeeklyBackup()));
-        data.addView(divider());
-        data.addView(settingActionRow("check", "اعمل نسخة تلقائية دلوقتي",
-                "احفظ نسخة محلية على موبايلك حالًا", v -> {
+        dataExtra.addView(mockSetDivider());
+        dataExtra.addView(mockSetRow("check", "اعمل نسخة تلقائية دلوقتي",
+                "احفظ نسخة محلية على موبايلك حالًا", true, v -> {
                     boolean ok = writeWeeklyBackup(true);
                     Toast.makeText(this, ok
                             ? "اتعملت نسخة احتياطية محلية دلوقتي"
@@ -4681,52 +5021,43 @@ public class MainActivity extends Activity {
                             Toast.LENGTH_LONG).show();
                     if (ok) showSettings();
                 }));
-        col.addView(data);
+        mockSetCollapsible(col, "archive", "قوائمك وبياناتك", dataExtra);
 
-        col.addView(mockSectionLabel("الدعم وعن التطبيق"));
-        LinearLayout aboutCard = designedCard();
-        aboutCard.addView(statRow("list", "قوائمك", playlists.size() + " قائمة"));
-        aboutCard.addView(divider());
-        aboutCard.addView(statRow("play", "فيديوهاتك", total + " فيديو"));
-        aboutCard.addView(divider());
-        aboutCard.addView(statRow("check", "خلصت", done + " فيديو"));
-        aboutCard.addView(divider());
-        aboutCard.addView(statRow("crown", "مستواك",
+        LinearLayout aboutExtra = mockSetContent();
+        aboutExtra.addView(mockSetDivider());
+        aboutExtra.addView(mockSetValueRow("list", "قوائمك",
+                playlists.size() + " قائمة"));
+        aboutExtra.addView(mockSetDivider());
+        aboutExtra.addView(mockSetValueRow("play", "فيديوهاتك", total + " فيديو"));
+        aboutExtra.addView(mockSetDivider());
+        aboutExtra.addView(mockSetValueRow("check", "خلصت", done + " فيديو"));
+        aboutExtra.addView(mockSetDivider());
+        aboutExtra.addView(mockSetValueRow("crown", "مستواك",
                 levelOf() + " · " + levelName()));
-        aboutCard.addView(divider());
-        aboutCard.addView(statRow("star", "نقاطك", pointsTotal() + " نقطة"));
+        aboutExtra.addView(mockSetDivider());
+        aboutExtra.addView(mockSetValueRow("star", "نقاطك",
+                pointsTotal() + " نقطة"));
+        int inLevel = pointsTotal() % 100;
+        ProgressBar lvlBar = goldBar(100, inLevel);
+        LinearLayout.LayoutParams lvlLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(7));
+        lvlLp.topMargin = dp(10); lvlLp.bottomMargin = dp(6);
+        aboutExtra.addView(lvlBar, lvlLp);
+        LinearLayout lvlRow = new LinearLayout(this);
+        lvlRow.setOrientation(LinearLayout.HORIZONTAL);
+        lvlRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        lvlRow.addView(tv("فاضل " + (100 - inLevel) + " نقطة للمستوى "
+                + (levelOf() + 1), 12.5f, GOLD, true),
+                new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        lvlRow.addView(tv(inLevel + " / 100", 12.5f, MUTED, false));
+        aboutExtra.addView(lvlRow);
         TextView aboutNote = tv("علاماتك ومواضعك محفوظة على موبايلك.",
-                13.5f, MUTED, false);
-        aboutNote.setPadding(0, dp(10), 0, 0);
-        aboutCard.addView(aboutNote);
-        col.addView(aboutCard);
+                12.5f, MUTED, false);
+        aboutNote.setPadding(0, dp(9), 0, dp(2));
+        aboutExtra.addView(aboutNote);
+        mockSetCollapsible(col, "info", "عن التطبيق وأرقامك", aboutExtra);
 
-        // red-outline bottom button like the mockup (exit settings)
-        LinearLayout exitBtn = new LinearLayout(this);
-        exitBtn.setOrientation(LinearLayout.HORIZONTAL);
-        exitBtn.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        exitBtn.setGravity(Gravity.CENTER);
-        int exitRed = Color.parseColor(lightTheme ? "#B91C1C" : "#F87171");
-        exitBtn.setBackground(rounded(Color.TRANSPARENT, exitRed, 1, 16));
-        exitBtn.setPadding(dp(16), dp(15), dp(16), dp(15));
-        exitBtn.setForeground(ripple()); exitBtn.setClickable(true);
-        IconView exitIcon = new IconView("arrow", exitRed);
-        LinearLayout.LayoutParams eiLp = new LinearLayout.LayoutParams(dp(22), dp(22));
-        eiLp.setMarginEnd(dp(10)); exitBtn.addView(exitIcon, eiLp);
-        exitBtn.addView(tv("رجوع للرئيسية", 16.5f, exitRed, true));
-        LinearLayout.LayoutParams exitLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        exitLp.topMargin = dp(6); exitLp.bottomMargin = dp(18);
-        exitBtn.setLayoutParams(exitLp);
-        exitBtn.setOnClickListener(v -> showHome());
-        col.addView(exitBtn);
-
-        TextView setVer = tv("مهام يوتيوب\nالإصدار 8.0", 13, MUTED, false);
-        setVer.setGravity(Gravity.CENTER);
-        setVer.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
-        setVer.setPadding(0, dp(2), 0, dp(4));
-        col.addView(setVer);
         setScreen(withBottomNav(scroll(col), 4));
     }
 
@@ -4946,7 +5277,7 @@ public class MainActivity extends Activity {
         reorderCta.setOnClickListener(v -> showReorderPlaylists());
         col.addView(reorderCta);
         col.addView(nearlyFinishedCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 8.0", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.1", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
@@ -5861,7 +6192,7 @@ public class MainActivity extends Activity {
         }
         col.addView(quick);
 
-        TextView verHome = tv("نسخة 8.0", 12, MUTED, false);
+        TextView verHome = tv("نسخة 8.1", 12, MUTED, false);
         verHome.setGravity(Gravity.CENTER);
         verHome.setPadding(0, dp(6), 0, dp(6));
         col.addView(verHome);
@@ -6302,7 +6633,7 @@ public class MainActivity extends Activity {
         };
         refresh[0].run();
 
-        TextView verPl = tv("مهام يوتيوب · نسخة 8.0", 12, MUTED, false);
+        TextView verPl = tv("مهام يوتيوب · نسخة 8.1", 12, MUTED, false);
         verPl.setGravity(Gravity.CENTER);
         verPl.setPadding(0, dp(6), 0, dp(6));
         body.addView(verPl);
@@ -6933,7 +7264,7 @@ public class MainActivity extends Activity {
                     + "من أدوات المشاهدة"));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 8.0", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.1", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
@@ -9681,7 +10012,7 @@ public class MainActivity extends Activity {
             row.addView(sp);
         }
         col.addView(gridWrap);
-        TextView ver = tv("مهام يوتيوب · نسخة 8.0", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.1", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(8), 0, dp(6));
         col.addView(ver);
@@ -11334,7 +11665,7 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         heroTexts.setPadding(dp(14), 0, 0, 0);
         heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
-        heroTexts.addView(tv("مهام يوتيوب · نسخة 8.0", 13, MUTED, false));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 8.1", 13, MUTED, false));
         hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
