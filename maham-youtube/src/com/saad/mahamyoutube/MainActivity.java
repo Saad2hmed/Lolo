@@ -96,13 +96,45 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
-    static final int BG = Color.parseColor("#140B06");
-    static final int CARD = Color.parseColor("#2A1A10");
-    static final int CARD_NEXT = Color.parseColor("#3A2517");
-    static final int GOLD = Color.parseColor("#E3B94E");
-    static final int TEXT = Color.parseColor("#F5E9D5");
-    static final int MUTED = Color.parseColor("#CBB79A");
-    static final int BORDER = Color.parseColor("#5A3D22");
+    // v5.3 themes: palette is mutable, set by applyTheme() before UI.
+    static int BG = Color.parseColor("#140B06");
+    static int CARD = Color.parseColor("#2A1A10");
+    static int CARD_NEXT = Color.parseColor("#3A2517");
+    static int GOLD = Color.parseColor("#E3B94E");
+    static int TEXT = Color.parseColor("#F5E9D5");
+    static int MUTED = Color.parseColor("#CBB79A");
+    static int BORDER = Color.parseColor("#5A3D22");
+    static int HERO1 = Color.parseColor("#6B4218");
+    static int HERO2 = Color.parseColor("#3A2412");
+    static int HERO3 = Color.parseColor("#1C1008");
+    static int NAV_ACTIVE = Color.parseColor("#4A2E14");
+    static int CHIP_BG = Color.parseColor("#33200F");
+    static final int ON_GOLD = Color.parseColor("#2A1A05");
+    boolean lightTheme = false;
+
+    // theme_mode: 0 = حسب التليفون, 1 = ليلي, 2 = نهاري
+    void applyTheme() {
+        int mode = prefs.getInt("theme_mode", 0);
+        boolean night = (getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        lightTheme = mode == 2 || (mode == 0 && !night);
+        if (lightTheme) {
+            BG = Color.parseColor("#FFF6E5"); CARD = Color.parseColor("#FFFDF7");
+            CARD_NEXT = Color.parseColor("#FBEBC8"); GOLD = Color.parseColor("#9A6B12");
+            TEXT = Color.parseColor("#33200F"); MUTED = Color.parseColor("#7A5C3E");
+            BORDER = Color.parseColor("#D9BE8C"); HERO1 = Color.parseColor("#F2D27C");
+            HERO2 = Color.parseColor("#E8C476"); HERO3 = Color.parseColor("#D9A94E");
+            NAV_ACTIVE = Color.parseColor("#FBEBC8"); CHIP_BG = Color.parseColor("#FFF1D6");
+        } else {
+            BG = Color.parseColor("#140B06"); CARD = Color.parseColor("#2A1A10");
+            CARD_NEXT = Color.parseColor("#3A2517"); GOLD = Color.parseColor("#E3B94E");
+            TEXT = Color.parseColor("#F5E9D5"); MUTED = Color.parseColor("#CBB79A");
+            BORDER = Color.parseColor("#5A3D22"); HERO1 = Color.parseColor("#6B4218");
+            HERO2 = Color.parseColor("#3A2412"); HERO3 = Color.parseColor("#1C1008");
+            NAV_ACTIVE = Color.parseColor("#4A2E14"); CHIP_BG = Color.parseColor("#33200F");
+        }
+    }
 
     static class Video {
         int position; String ytId; String title; int durationSecs; boolean doneDefault;
@@ -273,13 +305,23 @@ public class MainActivity extends Activity {
             }
         });
         prefs = getSharedPreferences("done", MODE_PRIVATE);
+        applyTheme();
         loadData();
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
+        if (Build.VERSION.SDK_INT >= 23) {
+            int flags = getWindow().getDecorView().getSystemUiVisibility();
+            if (lightTheme) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            else flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            getWindow().getDecorView().setSystemUiVisibility(flags);
+        }
         rootFrame = new FrameLayout(this);
         rootFrame.setBackgroundColor(BG);
         setContentView(rootFrame);
-        showHome();
+        if (prefs.getBoolean("reopen_settings", false)) {
+            prefs.edit().remove("reopen_settings").apply();
+            showSettings();
+        } else showHome();
     }
 
     void loadData() {
@@ -409,7 +451,7 @@ public class MainActivity extends Activity {
     android.graphics.drawable.Drawable gradientHero() {
         GradientDrawable g = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{Color.parseColor("#6B4218"), Color.parseColor("#3A2412"), Color.parseColor("#1C1008")});
+                new int[]{HERO1, HERO2, HERO3});
         g.setCornerRadius(dp(24));
         g.setStroke(dp(2), GOLD);
         return g;
@@ -449,6 +491,8 @@ public class MainActivity extends Activity {
         rootFrame.removeAllViews();
         rootFrame.addView(v, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        v.setAlpha(0f); v.setTranslationY(dp(14));
+        v.animate().alpha(1f).translationY(0).setDuration(240).start();
     }
     void copyText(String text) {
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
@@ -486,8 +530,13 @@ public class MainActivity extends Activity {
     void loadThumb(final ImageView iv, final String ytId) {
         iv.setTag(ytId);
         Bitmap cached = thumbCache.get(ytId);
-        if (cached != null) { iv.setImageBitmap(cached); return; }
-        iv.setImageDrawable(rounded(BORDER, BORDER, 0, 10));
+        if (cached != null) { iv.animate().cancel(); iv.setAlpha(1f); iv.setImageBitmap(cached); return; }
+        iv.setImageDrawable(rounded(CARD_NEXT, BORDER, 0, 10));
+        iv.setAlpha(0.55f);
+        iv.animate().alpha(0.9f).setDuration(650)
+                .withEndAction(() -> { if (iv.getDrawable() != null
+                        && iv.getTag() != null) iv.animate().alpha(0.55f)
+                        .setDuration(650).start(); }).start();
         thumbPool.execute(() -> {
             Bitmap bmp = null;
             try {
@@ -516,7 +565,12 @@ public class MainActivity extends Activity {
                 thumbCache.put(ytId, bmp);
                 final Bitmap result = bmp;
                 mainHandler.post(() -> {
-                    if (ytId.equals(iv.getTag())) iv.setImageBitmap(result);
+                    if (ytId.equals(iv.getTag())) {
+                        iv.animate().cancel();
+                        iv.setImageBitmap(result);
+                        iv.setAlpha(0f);
+                        iv.animate().alpha(1f).setDuration(280).start();
+                    }
                 });
             }
         });
@@ -545,7 +599,7 @@ public class MainActivity extends Activity {
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
             item.setPadding(dp(6), dp(6), dp(6), dp(6));
-            if (active == i) item.setBackground(rounded(Color.parseColor("#4A2E14"), GOLD, 1, 16));
+            if (active == i) item.setBackground(rounded(NAV_ACTIVE, GOLD, 1, 16));
             TextView ic = tv(icons[i], 22, active == i ? GOLD : MUTED, true);
             ic.setGravity(Gravity.CENTER);
             item.addView(ic);
@@ -656,7 +710,7 @@ public class MainActivity extends Activity {
             empty.setPadding(0, dp(40), 0, dp(40));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 5.2", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 5.3", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -671,6 +725,41 @@ public class MainActivity extends Activity {
         col.addView(heroHeader("الإعدادات",
                 "خلصت " + done + " من " + total + " فيديو",
                 total == 0 ? 0 : done * 100 / total));
+        TextView themeTitle = tv("المظهر", 20, GOLD, true);
+        themeTitle.setPadding(0, 0, 0, dp(10));
+        col.addView(themeTitle);
+        LinearLayout themeRow = new LinearLayout(this);
+        themeRow.setOrientation(LinearLayout.HORIZONTAL);
+        themeRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        String[] themeLabels = {"حسب التليفون", "ليلي", "نهاري"};
+        int curTheme = prefs.getInt("theme_mode", 0);
+        for (int i = 0; i < 3; i++) {
+            final int mode = i;
+            Button tb = new Button(this);
+            tb.setText((curTheme == i ? "\u2713 " : "") + themeLabels[i]);
+            tb.setTextSize(15); tb.setAllCaps(false);
+            tb.setTypeface(Typeface.DEFAULT_BOLD);
+            tb.setTextColor(curTheme == i ? ON_GOLD : TEXT);
+            tb.setBackground(rounded(curTheme == i ? GOLD : CARD,
+                    curTheme == i ? GOLD : BORDER, 1, 24));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    0, dp(50), 1f);
+            tlp.setMarginEnd(dp(8));
+            tb.setLayoutParams(tlp);
+            tb.setOnClickListener(v -> {
+                v.performHapticFeedback(
+                        android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+                prefs.edit().putInt("theme_mode", mode)
+                        .putBoolean("reopen_settings", true).commit();
+                recreate();
+            });
+            themeRow.addView(tb);
+        }
+        col.addView(themeRow);
+        TextView themeNote = tv("المظهر بيتطبق على التطبيق كله على طول، واختيارك محفوظ.",
+                14, MUTED, false);
+        themeNote.setPadding(0, dp(8), 0, dp(20));
+        col.addView(themeNote);
         Button signInBtn = goldButton("تسجيل دخول يوتيوب");
         signInBtn.setOnClickListener(v -> showSignIn());
         col.addView(signInBtn);
@@ -681,7 +770,7 @@ public class MainActivity extends Activity {
         TextView about = tv("عن التطبيق", 20, GOLD, true);
         about.setPadding(0, 0, 0, dp(10));
         col.addView(about);
-        TextView aboutTxt = tv("مهام يوتيوب · نسخة 5.2\n"
+        TextView aboutTxt = tv("مهام يوتيوب · نسخة 5.3\n"
                 + playlists.size() + " قوائم · " + total + " فيديو · خلصت " + done + "\n"
                 + "علاماتك ومواضعك محفوظة على موبايلك.", 15, MUTED, false);
         aboutTxt.setPadding(dp(16), dp(16), dp(16), dp(16));
@@ -845,7 +934,7 @@ public class MainActivity extends Activity {
             public void afterTextChanged(Editable e) {}
         });
 
-        TextView verHome = tv("نسخة 5.2", 12, MUTED, false);
+        TextView verHome = tv("نسخة 5.3", 12, MUTED, false);
         verHome.setGravity(Gravity.CENTER);
         verHome.setPadding(0, dp(6), 0, dp(6));
         col.addView(verHome);
@@ -940,7 +1029,7 @@ public class MainActivity extends Activity {
                 chip.setAllCaps(false);
                 chip.setTypeface(Typeface.DEFAULT_BOLD);
                 if (filter == idx) {
-                    chip.setTextColor(BG);
+                    chip.setTextColor(ON_GOLD);
                     chip.setBackground(rounded(GOLD, GOLD, 0, 24));
                 } else {
                     chip.setTextColor(TEXT);
@@ -974,7 +1063,7 @@ public class MainActivity extends Activity {
         };
         refresh[0].run();
 
-        TextView verPl = tv("مهام يوتيوب · نسخة 5.2", 12, MUTED, false);
+        TextView verPl = tv("مهام يوتيوب · نسخة 5.3", 12, MUTED, false);
         verPl.setGravity(Gravity.CENTER);
         verPl.setPadding(0, dp(6), 0, dp(6));
         col.addView(verPl);
@@ -1003,7 +1092,7 @@ public class MainActivity extends Activity {
         TextView check = new TextView(this);
         check.setText(done ? "✓" : "");
         check.setTextSize(18);
-        check.setTextColor(BG);
+        check.setTextColor(ON_GOLD);
         check.setTypeface(Typeface.DEFAULT_BOLD);
         check.setGravity(Gravity.CENTER);
         GradientDrawable circle = new GradientDrawable();
@@ -1015,6 +1104,8 @@ public class MainActivity extends Activity {
         ckLp.setMarginEnd(dp(10));
         check.setLayoutParams(ckLp);
         check.setOnClickListener(view -> {
+            view.performHapticFeedback(
+                    android.view.HapticFeedbackConstants.KEYBOARD_TAP);
             setDone(p, v, !isDone(p, v));
             refresh.run();
         });
@@ -1079,7 +1170,7 @@ public class MainActivity extends Activity {
 
     Button goldButton(String text) {
         Button b = new Button(this);
-        b.setText(text); b.setTextSize(16); b.setTextColor(BG);
+        b.setText(text); b.setTextSize(16); b.setTextColor(ON_GOLD);
         b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setBackground(rounded(GOLD, GOLD, 0, 14));
         b.setAllCaps(false);
@@ -1133,7 +1224,7 @@ public class MainActivity extends Activity {
         b.setText(text); b.setTextSize(13.5f); b.setTextColor(TEXT);
         b.setAllCaps(false);
         b.setPadding(dp(14), 0, dp(14), 0);
-        b.setBackground(rounded(Color.parseColor("#33200F"), BORDER, 1, 999));
+        b.setBackground(rounded(CHIP_BG, BORDER, 1, 999));
         b.setStateListAnimator(null);
         b.setElevation(dp(2));
         return b;
@@ -1142,7 +1233,7 @@ public class MainActivity extends Activity {
         if (b == null) return;
         if (on) {
             b.setBackground(goldGradient(999));
-            b.setTextColor(BG);
+            b.setTextColor(ON_GOLD);
             b.setTypeface(Typeface.DEFAULT_BOLD);
         } else {
             b.setBackground(rounded(CARD, BORDER, 1, 999));
@@ -1272,7 +1363,7 @@ public class MainActivity extends Activity {
         topBar.setPadding(dp(12), dp(10), dp(12), dp(10));
         GradientDrawable topGrad = new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{Color.parseColor("#3A2412"), BG});
+                new int[]{HERO2, BG});
         topBar.setBackground(topGrad);
         Button back = chipButton("\u2039  رجوع");
         back.setLayoutParams(new LinearLayout.LayoutParams(
@@ -1341,7 +1432,7 @@ public class MainActivity extends Activity {
         videoBox.addView(seekIndicator, siLp);
         // Audio-only panel: thumbnail + title over the video area.
         FrameLayout ap = new FrameLayout(this);
-        ap.setBackgroundColor(Color.parseColor("#241610"));
+        ap.setBackgroundColor(BG);
         ImageView apThumb = new ImageView(this);
         apThumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
         apThumb.setAlpha(0.55f);
@@ -1494,7 +1585,7 @@ public class MainActivity extends Activity {
         chanRow.setOrientation(LinearLayout.HORIZONTAL);
         chanRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         chanRow.setGravity(Gravity.CENTER_VERTICAL);
-        chanRow.setBackground(rounded(Color.parseColor("#33200F"), BORDER, 1, 18));
+        chanRow.setBackground(rounded(CHIP_BG, BORDER, 1, 18));
         chanRow.setElevation(dp(3));
         chanRow.setPadding(dp(14), dp(10), dp(14), dp(10));
         FrameLayout avatarBox = new FrameLayout(this);
@@ -4650,7 +4741,7 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         heroTexts.setPadding(dp(14), 0, 0, 0);
         heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
-        heroTexts.addView(tv("مهام يوتيوب · نسخة 5.2", 13, MUTED, false));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 5.3", 13, MUTED, false));
         hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
