@@ -103,17 +103,17 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     // v5.3 themes: palette is mutable, set by applyTheme() before UI.
-    static int BG = Color.parseColor("#140B06");
-    static int CARD = Color.parseColor("#2A1A10");
-    static int CARD_NEXT = Color.parseColor("#3A2517");
+    static int BG = Color.parseColor("#120905");
+    static int CARD = Color.parseColor("#24150C");
+    static int CARD_NEXT = Color.parseColor("#33200F");
     static int GOLD = Color.parseColor("#E3B94E");
     static int TEXT = Color.parseColor("#F5E9D5");
     static int MUTED = Color.parseColor("#CBB79A");
-    static int BORDER = Color.parseColor("#5A3D22");
+    static int BORDER = Color.parseColor("#6B4A26");
     static int HERO1 = Color.parseColor("#6B4218");
     static int HERO2 = Color.parseColor("#3A2412");
     static int HERO3 = Color.parseColor("#1C1008");
-    static int NAV_ACTIVE = Color.parseColor("#4A2E14");
+    static int NAV_ACTIVE = Color.parseColor("#3D2812");
     static int CHIP_BG = Color.parseColor("#33200F");
     static final int ON_GOLD = Color.parseColor("#2A1A05");
     boolean lightTheme = false;
@@ -133,12 +133,12 @@ public class MainActivity extends Activity {
             HERO2 = Color.parseColor("#E8C476"); HERO3 = Color.parseColor("#D9A94E");
             NAV_ACTIVE = Color.parseColor("#FBEBC8"); CHIP_BG = Color.parseColor("#FFF1D6");
         } else {
-            BG = Color.parseColor("#140B06"); CARD = Color.parseColor("#2A1A10");
-            CARD_NEXT = Color.parseColor("#3A2517"); GOLD = Color.parseColor("#E3B94E");
+            BG = Color.parseColor("#120905"); CARD = Color.parseColor("#24150C");
+            CARD_NEXT = Color.parseColor("#33200F"); GOLD = Color.parseColor("#E3B94E");
             TEXT = Color.parseColor("#F5E9D5"); MUTED = Color.parseColor("#CBB79A");
-            BORDER = Color.parseColor("#5A3D22"); HERO1 = Color.parseColor("#6B4218");
+            BORDER = Color.parseColor("#6B4A26"); HERO1 = Color.parseColor("#6B4218");
             HERO2 = Color.parseColor("#3A2412"); HERO3 = Color.parseColor("#1C1008");
-            NAV_ACTIVE = Color.parseColor("#4A2E14"); CHIP_BG = Color.parseColor("#33200F");
+            NAV_ACTIVE = Color.parseColor("#3D2812"); CHIP_BG = Color.parseColor("#33200F");
         }
         // v6.1 custom accent color
         int accent = prefs.getInt("accent_idx", 0);
@@ -659,7 +659,7 @@ public class MainActivity extends Activity {
     TextView watchTimeCard() {
         TextView card = tv(watchTimeText(), 16, TEXT, true);
         card.setPadding(dp(18), dp(16), dp(18), dp(16));
-        card.setBackground(rounded(CARD_NEXT, GOLD, 1, 20));
+        card.setBackground(rounded(CARD_NEXT, BORDER, 1, 24));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(18); card.setLayoutParams(lp);
@@ -724,7 +724,7 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        card.setBackground(rounded(CARD_NEXT, GOLD, 1, 20));
+        card.setBackground(rounded(CARD_NEXT, BORDER, 1, 24));
         card.setPadding(dp(18), dp(16), dp(18), dp(16));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -774,7 +774,7 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        card.setBackground(rounded(CARD_NEXT, GOLD, 1, 20));
+        card.setBackground(rounded(CARD_NEXT, BORDER, 1, 24));
         card.setPadding(dp(18), dp(16), dp(18), dp(16));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -803,7 +803,7 @@ public class MainActivity extends Activity {
             TextView card = tv("⏰  قربت تخلص قائمة " + pl.title
                     + "\nفاضل لك " + left + " فيديو بس، دوس عشان تكملها", 16, TEXT, true);
             card.setPadding(dp(18), dp(16), dp(18), dp(16));
-            card.setBackground(rounded(CARD_NEXT, GOLD, 1, 20));
+            card.setBackground(rounded(CARD_NEXT, BORDER, 1, 24));
             card.setForeground(ripple());
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -902,7 +902,7 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        card.setBackground(rounded(CARD_NEXT, GOLD, 1, 20));
+        card.setBackground(rounded(CARD_NEXT, BORDER, 1, 24));
         card.setPadding(dp(18), dp(16), dp(18), dp(16));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1209,8 +1209,8 @@ public class MainActivity extends Activity {
         GradientDrawable g = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{HERO1, HERO2, HERO3});
-        g.setCornerRadius(dp(24));
-        g.setStroke(dp(2), GOLD);
+        g.setCornerRadius(dp(28));
+        g.setStroke(dp(1), GOLD);
         return g;
     }
     android.graphics.drawable.Drawable ripple() {
@@ -1223,7 +1223,8 @@ public class MainActivity extends Activity {
         t.setText(text); t.setTextSize(size); t.setTextColor(color);
         t.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
-        t.setLineSpacing(0, 1.15f);
+        t.setLineSpacing(dp(2), 1.18f);
+        if (size >= 20) t.setLetterSpacing(0.01f);
         if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
         return t;
     }
@@ -1232,7 +1233,7 @@ public class MainActivity extends Activity {
         l.setOrientation(LinearLayout.VERTICAL);
         l.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         l.setBackgroundColor(BG);
-        l.setPadding(dp(16), dp(16), dp(16), dp(24));
+        l.setPadding(dp(18), dp(18), dp(18), dp(28));
         return l;
     }
     ScrollView scroll(LinearLayout content) {
@@ -1345,9 +1346,9 @@ public class MainActivity extends Activity {
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
         nav.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        nav.setBackground(rounded(CARD, BORDER, 1, 0));
-        nav.setPadding(dp(8), dp(8), dp(8), dp(10));
-        nav.setElevation(dp(10));
+        nav.setBackground(rounded(CARD, BORDER, 1, 24));
+        nav.setPadding(dp(10), dp(10), dp(10), dp(12));
+        nav.setElevation(dp(14));
         String[] icons = {"\u25A6", "\u25B6", "\u25A4", "\u2699"};
         String[] labels = {"قوائمي", "أكمل المشاهدة", "إحصائيات", "الإعدادات"};
         for (int i = 0; i < 4; i++) {
@@ -1356,7 +1357,7 @@ public class MainActivity extends Activity {
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
             item.setPadding(dp(6), dp(6), dp(6), dp(6));
-            if (active == i) item.setBackground(rounded(NAV_ACTIVE, GOLD, 1, 16));
+            if (active == i) item.setBackground(rounded(NAV_ACTIVE, GOLD, 1, 18));
             TextView ic = tv(icons[i], 22, active == i ? GOLD : MUTED, true);
             ic.setGravity(Gravity.CENTER);
             item.addView(ic);
@@ -1383,10 +1384,10 @@ public class MainActivity extends Activity {
         hero.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         hero.setGravity(Gravity.CENTER_VERTICAL);
         hero.setBackground(gradientHero());
-        hero.setElevation(dp(8));
-        hero.setPadding(dp(20), dp(20), dp(20), dp(20));
+        hero.setElevation(dp(12));
+        hero.setPadding(dp(22), dp(22), dp(22), dp(22));
         RingView ring = new RingView(percent);
-        hero.addView(ring, new LinearLayout.LayoutParams(dp(92), dp(92)));
+        hero.addView(ring, new LinearLayout.LayoutParams(dp(98), dp(98)));
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -1423,7 +1424,7 @@ public class MainActivity extends Activity {
                 card.setOrientation(LinearLayout.HORIZONTAL);
                 card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
                 card.setGravity(Gravity.CENTER_VERTICAL);
-                card.setBackground(rounded(CARD_NEXT, GOLD, 1, 20));
+                card.setBackground(rounded(CARD_NEXT, BORDER, 1, 24));
                 card.setElevation(dp(4));
                 card.setForeground(ripple());
                 card.setPadding(dp(14), dp(14), dp(14), dp(14));
@@ -1468,7 +1469,7 @@ public class MainActivity extends Activity {
             empty.setPadding(0, dp(40), 0, dp(40));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 6.2", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 6.3", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -1504,7 +1505,7 @@ public class MainActivity extends Activity {
                 + "· " + watchTimeText(),
                 17, TEXT, true);
         summary.setPadding(dp(18), dp(16), dp(18), dp(16));
-        summary.setBackground(rounded(CARD_NEXT, GOLD, 1, 20));
+        summary.setBackground(rounded(CARD_NEXT, BORDER, 1, 24));
         LinearLayout.LayoutParams sumLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sumLp.bottomMargin = dp(20); summary.setLayoutParams(sumLp);
@@ -1537,7 +1538,7 @@ public class MainActivity extends Activity {
             card.addView(bar, barLp);
             col.addView(card);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 6.2", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 6.3", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 2));
     }
@@ -1766,7 +1767,7 @@ public class MainActivity extends Activity {
         goalTitle.setPadding(0, 0, 0, dp(10)); col.addView(goalTitle);
         TextView goalTxt = tv(goalText(), 16, TEXT, true);
         goalTxt.setPadding(dp(16), dp(16), dp(16), dp(16));
-        goalTxt.setBackground(rounded(CARD_NEXT, GOLD, 1, 20));
+        goalTxt.setBackground(rounded(CARD_NEXT, BORDER, 1, 24));
         LinearLayout.LayoutParams goalLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         goalLp.bottomMargin = dp(20); goalTxt.setLayoutParams(goalLp);
@@ -1886,7 +1887,7 @@ public class MainActivity extends Activity {
         TextView about = tv("عن التطبيق", 20, GOLD, true);
         about.setPadding(0, 0, 0, dp(10));
         col.addView(about);
-        TextView aboutTxt = tv("مهام يوتيوب · نسخة 6.2\n"
+        TextView aboutTxt = tv("مهام يوتيوب · نسخة 6.3\n"
                 + playlists.size() + " قوائم · " + total + " فيديو · خلصت " + done + "\n"
                 + "علاماتك ومواضعك محفوظة على موبايلك.", 15, MUTED, false);
         aboutTxt.setPadding(dp(16), dp(16), dp(16), dp(16));
@@ -1907,7 +1908,7 @@ public class MainActivity extends Activity {
                 total == 0 ? 0 : done * 100 / total));
         TextView goalCard = tv(goalText(), 16, TEXT, true);
         goalCard.setPadding(dp(18), dp(16), dp(18), dp(16));
-        goalCard.setBackground(rounded(CARD_NEXT, GOLD, 1, 20));
+        goalCard.setBackground(rounded(CARD_NEXT, BORDER, 1, 24));
         LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         gLp.bottomMargin = dp(18); goalCard.setLayoutParams(gLp);
@@ -2061,7 +2062,7 @@ public class MainActivity extends Activity {
                     LinearLayout nc = new LinearLayout(this);
                     nc.setOrientation(LinearLayout.VERTICAL);
                     nc.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-                    nc.setBackground(rounded(CARD_NEXT, GOLD, 1, 20));
+                    nc.setBackground(rounded(CARD_NEXT, BORDER, 1, 24));
                     nc.setForeground(ripple());
                     nc.setPadding(dp(16), dp(14), dp(16), dp(14));
                     LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
@@ -2086,7 +2087,7 @@ public class MainActivity extends Activity {
                 card.setOrientation(LinearLayout.VERTICAL);
                 card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
                 card.setBackground(rounded(CARD, BORDER, 1, 24));
-                card.setElevation(dp(6));
+                card.setElevation(dp(8));
                 card.setForeground(ripple());
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2144,7 +2145,7 @@ public class MainActivity extends Activity {
             public void afterTextChanged(Editable e) {}
         });
 
-        TextView verHome = tv("نسخة 6.2", 12, MUTED, false);
+        TextView verHome = tv("نسخة 6.3", 12, MUTED, false);
         verHome.setGravity(Gravity.CENTER);
         verHome.setPadding(0, dp(6), 0, dp(6));
         col.addView(verHome);
@@ -2323,7 +2324,7 @@ public class MainActivity extends Activity {
         };
         refresh[0].run();
 
-        TextView verPl = tv("مهام يوتيوب · نسخة 6.2", 12, MUTED, false);
+        TextView verPl = tv("مهام يوتيوب · نسخة 6.3", 12, MUTED, false);
         verPl.setGravity(Gravity.CENTER);
         verPl.setPadding(0, dp(6), 0, dp(6));
         col.addView(verPl);
@@ -2766,7 +2767,7 @@ public class MainActivity extends Activity {
             Bitmap bmp=Bitmap.createBitmap(1080,1350,Bitmap.Config.ARGB_8888);
             Canvas cv=new Canvas(bmp);
             Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-            paint.setColor(Color.parseColor("#140B06")); cv.drawRect(0,0,1080,1350,paint);
+            paint.setColor(Color.parseColor("#120905")); cv.drawRect(0,0,1080,1350,paint);
             paint.setColor(Color.parseColor("#3A2412"));
             cv.drawRoundRect(new RectF(60,60,1020,1290),48,48,paint);
             paint.setColor(Color.parseColor("#E3B94E"));
@@ -6439,7 +6440,7 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         heroTexts.setPadding(dp(14), 0, 0, 0);
         heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
-        heroTexts.addView(tv("مهام يوتيوب · نسخة 6.2", 13, MUTED, false));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 6.3", 13, MUTED, false));
         hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
