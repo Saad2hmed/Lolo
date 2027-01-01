@@ -9,6 +9,9 @@ import android.media.PlaybackParams;
 import android.util.Rational;
 import android.view.MotionEvent;
 import android.app.AlertDialog;
+import android.app.AlarmManager;
+import android.app.PendingIntent;
+import android.app.TimePickerDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -247,6 +250,8 @@ public class MainActivity extends Activity {
     boolean bgHandoff = false;
     boolean suppressBgOnce = false;
     boolean audioOnlyOn = false;
+    boolean focusOn = false;
+    Button focusBtn;
     Button audioOnlyBtn;
     MediaPlayer audioMp;
     boolean audioPrepared = false;
@@ -315,6 +320,7 @@ public class MainActivity extends Activity {
             else flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
             getWindow().getDecorView().setSystemUiVisibility(flags);
         }
+        scheduleReminder();
         rootFrame = new FrameLayout(this);
         rootFrame.setBackgroundColor(BG);
         setContentView(rootFrame);
@@ -358,9 +364,92 @@ public class MainActivity extends Activity {
         return prefs.getBoolean(p.id + "_" + v.position, v.doneDefault);
     }
     void setDone(Playlist p, Video v, boolean done) {
-        // v3.7: done videos keep their saved place too; only a
-        // real finish (completion / near-end) clears it.
         prefs.edit().putBoolean(p.id + "_" + v.position, done).apply();
+        if (done) recordGoalDay();
+    }
+    int dayNum(long t){ java.util.Calendar c=java.util.Calendar.getInstance(); c.setTimeInMillis(t);
+        return c.get(java.util.Calendar.YEAR)*10000+(c.get(java.util.Calendar.MONTH)+1)*100+c.get(java.util.Calendar.DAY_OF_MONTH); }
+    void recordGoalDay(){
+        int today=dayNum(System.currentTimeMillis());
+        int last=prefs.getInt("goal_last_day",0);
+        if(last==today) return;
+        int yest=dayNum(System.currentTimeMillis()-86400000L);
+        int streak=(last==yest)?prefs.getInt("goal_streak",0)+1:1;
+        prefs.edit().putInt("goal_last_day",today).putInt("goal_streak",streak).apply();
+    }
+    int displayStreak(){
+        int last=prefs.getInt("goal_last_day",0);
+        int today=dayNum(System.currentTimeMillis());
+        int yest=dayNum(System.currentTimeMillis()-86400000L);
+        return (last==today||last==yest)?prefs.getInt("goal_streak",0):0;
+    }
+    boolean goalDoneToday(){ return prefs.getInt("goal_last_day",0)==dayNum(System.currentTimeMillis()); }
+    String goalText(){
+        int st=displayStreak();
+        return "هدفك اليومي: فيديو واحد في اليوم\n"
+            +(goalDoneToday()?"✓ خلصت هدف النهاردة، برافو عليك":"لسه ما خلصتش فيديو النهاردة")
+            +" · سلسلة أيامك: "+st+" يوم";
+    }
+    void scheduleReminder(){
+        try{
+            AlarmManager am=(AlarmManager)getSystemService(ALARM_SERVICE);
+            Intent i=new Intent(this,ReminderReceiver.class);
+            PendingIntent pi=PendingIntent.getBroadcast(this,77,i,
+                PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+            if(!prefs.getBoolean("reminder_on",false)){ am.cancel(pi); return; }
+            java.util.Calendar c=java.util.Calendar.getInstance();
+            c.set(java.util.Calendar.HOUR_OF_DAY,prefs.getInt("reminder_hour",20));
+            c.set(java.util.Calendar.MINUTE,prefs.getInt("reminder_min",0));
+            c.set(java.util.Calendar.SECOND,0);
+            if(c.getTimeInMillis()<=System.currentTimeMillis()) c.add(java.util.Calendar.DAY_OF_YEAR,1);
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,c.getTimeInMillis(),pi);
+        }catch(Exception ignored){}
+    }
+    String exportBackup(){
+        try{
+            JSONObject o=new JSONObject(); o.put("app","maham-youtube"); o.put("version",1);
+            JSONObject done=new JSONObject(), pos=new JSONObject();
+            for(Playlist pl:playlists) for(Video v:pl.videos){
+                if(isDone(pl,v)) done.put(pl.id+"_"+v.position,true);
+                int pp=prefs.getInt("pos_"+v.ytId,0); if(pp>0) pos.put(v.ytId,pp);
+            }
+            o.put("done",done); o.put("pos",pos);
+            o.put("goal_last_day",prefs.getInt("goal_last_day",0));
+            o.put("goal_streak",prefs.getInt("goal_streak",0));
+            return o.toString(2);
+        }catch(Exception e){ return "{}"; }
+    }
+    boolean importBackup(String txt){
+        try{
+            JSONObject o=new JSONObject(txt);
+            SharedPreferences.Editor ed=prefs.edit();
+            JSONObject done=o.optJSONObject("done");
+            if(done!=null){ java.util.Iterator<String> it=done.keys();
+                while(it.hasNext()){ String k=it.next(); ed.putBoolean(k,done.optBoolean(k)); } }
+            JSONObject pos=o.optJSONObject("pos");
+            if(pos!=null){ java.util.Iterator<String> it=pos.keys();
+                while(it.hasNext()){ String k=it.next(); ed.putInt("pos_"+k,pos.optInt(k)); } }
+            if(o.has("goal_last_day")) ed.putInt("goal_last_day",o.optInt("goal_last_day"));
+            if(o.has("goal_streak")) ed.putInt("goal_streak",o.optInt("goal_streak"));
+            ed.apply(); return true;
+        }catch(Exception e){ return false; }
+    }
+    @Override protected void onActivityResult(int req,int res,Intent data){
+        super.onActivityResult(req,res,data);
+        if(req==991 && res==RESULT_OK && data!=null && data.getData()!=null){
+            try{
+                InputStream in=getContentResolver().openInputStream(data.getData());
+                ByteArrayOutputStream out=new ByteArrayOutputStream();
+                byte[] buf=new byte[8192]; int n;
+                while((n=in.read(buf))>0) out.write(buf,0,n);
+                in.close();
+                boolean ok=importBackup(out.toString("UTF-8"));
+                Toast.makeText(this, ok?"اترجعت النسخة الاحتياطية، علاماتك ومواضعك رجعوا":"الملف ده مش نسخة احتياطية صح", Toast.LENGTH_LONG).show();
+                if(ok) showSettings();
+            }catch(Exception e){
+                Toast.makeText(this,"معرفناش نقرا الملف",Toast.LENGTH_LONG).show();
+            }
+        }
     }
     // Resume position per video (v2.3): persisted across restarts.
     void saveCurrentPosition() {
@@ -710,7 +799,7 @@ public class MainActivity extends Activity {
             empty.setPadding(0, dp(40), 0, dp(40));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 5.3", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 5.4", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -760,6 +849,71 @@ public class MainActivity extends Activity {
                 14, MUTED, false);
         themeNote.setPadding(0, dp(8), 0, dp(20));
         col.addView(themeNote);
+        TextView goalTitle = tv("هدفك اليومي", 20, GOLD, true);
+        goalTitle.setPadding(0, 0, 0, dp(10)); col.addView(goalTitle);
+        TextView goalTxt = tv(goalText(), 16, TEXT, true);
+        goalTxt.setPadding(dp(16), dp(16), dp(16), dp(16));
+        goalTxt.setBackground(rounded(CARD_NEXT, GOLD, 1, 20));
+        LinearLayout.LayoutParams goalLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        goalLp.bottomMargin = dp(20); goalTxt.setLayoutParams(goalLp);
+        col.addView(goalTxt);
+
+        TextView remTitle = tv("تذكير يومي", 20, GOLD, true);
+        remTitle.setPadding(0, 0, 0, dp(10)); col.addView(remTitle);
+        boolean remOn = prefs.getBoolean("reminder_on", false);
+        int remH = prefs.getInt("reminder_hour", 20);
+        int remM = prefs.getInt("reminder_min", 0);
+        Button remToggle = goldButton(remOn ? "\u2713 التذكير شغال" : "شغّل التذكير اليومي");
+        remToggle.setOnClickListener(v -> {
+            boolean now = !prefs.getBoolean("reminder_on", false);
+            prefs.edit().putBoolean("reminder_on", now).apply();
+            if (now) requestNotificationPermission();
+            scheduleReminder();
+            Toast.makeText(this, now ? "هنفكرك كل يوم بفيديو النهاردة" : "التذكير وقف",
+                    Toast.LENGTH_SHORT).show();
+            showSettings();
+        });
+        col.addView(remToggle);
+        Button remTime = chipButton(String.format(Locale.US,
+                "وقت التذكير: %02d:%02d · دوس عشان تغيّره", remH, remM));
+        LinearLayout.LayoutParams rtLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
+        rtLp.topMargin = dp(10); rtLp.bottomMargin = dp(20);
+        remTime.setLayoutParams(rtLp);
+        remTime.setOnClickListener(v -> new TimePickerDialog(this, (tp, h, m) -> {
+            prefs.edit().putInt("reminder_hour", h).putInt("reminder_min", m).apply();
+            scheduleReminder(); showSettings();
+        }, prefs.getInt("reminder_hour", 20), prefs.getInt("reminder_min", 0), false).show());
+        col.addView(remTime);
+
+        TextView bakTitle = tv("نسخة احتياطية", 20, GOLD, true);
+        bakTitle.setPadding(0, 0, 0, dp(10)); col.addView(bakTitle);
+        Button bakExport = goldButton("صدّر نسخة احتياطية");
+        bakExport.setOnClickListener(v -> {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("application/json");
+            send.putExtra(Intent.EXTRA_SUBJECT, "نسخة احتياطية مهام يوتيوب");
+            send.putExtra(Intent.EXTRA_TEXT, exportBackup());
+            startActivity(Intent.createChooser(send, "ابعت النسخة الاحتياطية فين؟"));
+        });
+        col.addView(bakExport);
+        Button bakImport = chipButton("استرجع نسخة احتياطية من ملف");
+        LinearLayout.LayoutParams biLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
+        biLp.topMargin = dp(10); biLp.bottomMargin = dp(8);
+        bakImport.setLayoutParams(biLp);
+        bakImport.setOnClickListener(v -> {
+            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            pick.setType("*/*"); pick.addCategory(Intent.CATEGORY_OPENABLE);
+            try { startActivityForResult(pick, 991); }
+            catch (Exception e) { Toast.makeText(this, "معرفناش نفتح اختيار الملفات", Toast.LENGTH_LONG).show(); }
+        });
+        col.addView(bakImport);
+        TextView bakNote = tv("النسخة فيها علاماتك ومواضعك وسلسلة أيامك. احفظها في مكان أمين، ولو غيّرت موبايلك استرجعها من هنا.",
+                14, MUTED, false);
+        bakNote.setPadding(0, dp(4), 0, dp(20)); col.addView(bakNote);
+
         Button signInBtn = goldButton("تسجيل دخول يوتيوب");
         signInBtn.setOnClickListener(v -> showSignIn());
         col.addView(signInBtn);
@@ -770,7 +924,7 @@ public class MainActivity extends Activity {
         TextView about = tv("عن التطبيق", 20, GOLD, true);
         about.setPadding(0, 0, 0, dp(10));
         col.addView(about);
-        TextView aboutTxt = tv("مهام يوتيوب · نسخة 5.3\n"
+        TextView aboutTxt = tv("مهام يوتيوب · نسخة 5.4\n"
                 + playlists.size() + " قوائم · " + total + " فيديو · خلصت " + done + "\n"
                 + "علاماتك ومواضعك محفوظة على موبايلك.", 15, MUTED, false);
         aboutTxt.setPadding(dp(16), dp(16), dp(16), dp(16));
@@ -789,6 +943,13 @@ public class MainActivity extends Activity {
         col.addView(heroHeader("مهام يوتيوب",
                 "خلصت " + done + " من " + total + " فيديو · دوس على أي قائمة وابدأ",
                 total == 0 ? 0 : done * 100 / total));
+        TextView goalCard = tv(goalText(), 16, TEXT, true);
+        goalCard.setPadding(dp(18), dp(16), dp(18), dp(16));
+        goalCard.setBackground(rounded(CARD_NEXT, GOLD, 1, 20));
+        LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        gLp.bottomMargin = dp(18); goalCard.setLayoutParams(gLp);
+        col.addView(goalCard);
 
         // continue-watching horizontal row
         LinearLayout contRow = new LinearLayout(this);
@@ -852,6 +1013,24 @@ public class MainActivity extends Activity {
         search.setLayoutParams(sLp);
         col.addView(search);
 
+        LinearLayout sortRow = new LinearLayout(this);
+        sortRow.setOrientation(LinearLayout.HORIZONTAL);
+        sortRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        String[] sortLabels = {"الترتيب الافتراضي", "آخر مشاهدة"};
+        int curSort = prefs.getInt("sort_mode", 0);
+        for (int i = 0; i < 2; i++) {
+            final int mode = i;
+            Button sb = chipButton((curSort == i ? "\u2713 " : "") + sortLabels[i]);
+            sb.setOnClickListener(v -> {
+                prefs.edit().putInt("sort_mode", mode).apply();
+                showHome();
+            });
+            sortRow.addView(sb, rowLp(i == 0));
+        }
+        LinearLayout.LayoutParams sortLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sortLp.bottomMargin = dp(14); sortRow.setLayoutParams(sortLp);
+        col.addView(sortRow);
         TextView section = tv("قوائمك", 24, GOLD, true);
         section.setPadding(0, dp(2), 0, dp(14));
         col.addView(section);
@@ -865,7 +1044,13 @@ public class MainActivity extends Activity {
         render[0] = () -> {
             String q = search.getText().toString().trim();
             cardsBox.removeAllViews();
-            for (final Playlist p : playlists) {
+            java.util.List<Playlist> ordered = new ArrayList<>(playlists);
+            if (prefs.getInt("sort_mode", 0) == 1) {
+                Collections.sort(ordered, (a, b) -> Long.compare(
+                        prefs.getLong("lastwatched_" + b.id, 0),
+                        prefs.getLong("lastwatched_" + a.id, 0)));
+            }
+            for (final Playlist p : ordered) {
                 boolean match = q.isEmpty() || p.title.contains(q);
                 if (!match) {
                     for (Video v : p.videos) if (v.title.contains(q)) { match = true; break; }
@@ -934,7 +1119,7 @@ public class MainActivity extends Activity {
             public void afterTextChanged(Editable e) {}
         });
 
-        TextView verHome = tv("نسخة 5.3", 12, MUTED, false);
+        TextView verHome = tv("نسخة 5.4", 12, MUTED, false);
         verHome.setGravity(Gravity.CENTER);
         verHome.setPadding(0, dp(6), 0, dp(6));
         col.addView(verHome);
@@ -1063,7 +1248,7 @@ public class MainActivity extends Activity {
         };
         refresh[0].run();
 
-        TextView verPl = tv("مهام يوتيوب · نسخة 5.3", 12, MUTED, false);
+        TextView verPl = tv("مهام يوتيوب · نسخة 5.4", 12, MUTED, false);
         verPl.setGravity(Gravity.CENTER);
         verPl.setPadding(0, dp(6), 0, dp(6));
         col.addView(verPl);
@@ -1306,11 +1491,23 @@ public class MainActivity extends Activity {
     }
 
     // ---------- player (native, You Do style) ----------
+    void toggleFocus() {
+        focusOn = !focusOn;
+        if (playerContentScroll != null)
+            playerContentScroll.setVisibility(focusOn ? View.GONE : View.VISIBLE);
+        if (playerTopBar != null)
+            playerTopBar.setVisibility(focusOn ? View.GONE : View.VISIBLE);
+        Toast.makeText(this, focusOn
+                ? "وضع التركيز شغال، دوس على الفيديو عشان تخرج منه"
+                : "خرجت من وضع التركيز", Toast.LENGTH_SHORT).show();
+    }
     void showPlayer(final Playlist p, final Video v) {
         if (playerActive && currentVideo != null && currentVideo != v) {
             saveCurrentPosition();
         }
         screen = 2; currentPlaylist = p; currentVideo = v;
+        focusOn = false;
+        prefs.edit().putLong("lastwatched_" + p.id, System.currentTimeMillis()).apply();
         stopNativePlayer();
         destroyWebView();
         trackingPlaybackUrl = null; trackingWatchtimeUrl = null;
@@ -1669,6 +1866,9 @@ public class MainActivity extends Activity {
                     : "التشغيل في الخلفية وقف", Toast.LENGTH_LONG).show();
         });
         chipRow3.addView(bgPlayBtn, rowLp(true));
+        focusBtn = chipButton("وضع التركيز");
+        focusBtn.setOnClickListener(view -> toggleFocus());
+        chipRow3.addView(focusBtn, rowLp(false));
         chipRows.addView(chipRow1);
         chipRows.addView(chipRow2);
         chipRows.addView(chipRow3);
@@ -1753,7 +1953,7 @@ public class MainActivity extends Activity {
                 else togglePlayPause();
             } else {
                 lastTapAt = now;
-                pendingSingleTap = () -> { pendingSingleTap = null; toggleControlsOverlay(); };
+                pendingSingleTap = () -> { pendingSingleTap = null; if (focusOn) toggleFocus(); else toggleControlsOverlay(); };
                 mainHandler.postDelayed(pendingSingleTap, 300);
             }
             return true;
@@ -4741,7 +4941,7 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         heroTexts.setPadding(dp(14), 0, 0, 0);
         heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
-        heroTexts.addView(tv("مهام يوتيوب · نسخة 5.3", 13, MUTED, false));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 5.4", 13, MUTED, false));
         hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
