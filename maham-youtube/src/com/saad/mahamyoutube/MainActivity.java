@@ -546,7 +546,7 @@ public class MainActivity extends Activity {
         loading.setGravity(Gravity.CENTER);
         loading.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         col.addView(loading);
-        TextView ver = tv("نسخة 8.2", 13, GOLD, true);
+        TextView ver = tv("نسخة 8.3", 13, GOLD, true);
         ver.setGravity(Gravity.CENTER);
         ver.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         ver.setPadding(0, dp(34), 0, 0);
@@ -1567,7 +1567,7 @@ public class MainActivity extends Activity {
             footTv.setGravity(Gravity.CENTER);
             col.addView(footTv);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 8.2", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.3", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(10), 0, dp(6));
         col.addView(ver);
@@ -3776,7 +3776,7 @@ public class MainActivity extends Activity {
         discover.setOnClickListener(v -> showPlaylists());
         banner.addView(discover);
         col.addView(banner);
-        TextView ver = tv("مهام يوتيوب · نسخة 8.2", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.3", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -4569,7 +4569,7 @@ public class MainActivity extends Activity {
         col.addView(summary);
         col.addView(challengeCard());
         col.addView(monthlyReportCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 8.2", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.3", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 3));
     }
@@ -5163,17 +5163,13 @@ public class MainActivity extends Activity {
         // الدعم وعن التطبيق: four single-line rows with chevrons
         col.addView(mockSetLabel("الدعم وعن التطبيق"));
         LinearLayout support = mockSetCard();
+        // v8.3: reorder + refresh removed from Settings (Saad's request);
+        // they stay in قوائمي (reorder) and on home quick row (refresh)
         support.addView(mockSetRow("download", "تنزيلاتي", null, true,
                 v -> showDownloads()));
         support.addView(mockSetDivider());
-        support.addView(mockSetRow("list", "ترتيب قوائمك بالسحب", null, true,
-                v -> showReorderPlaylists()));
-        support.addView(mockSetDivider());
         support.addView(mockSetRow("share", "شارك تقدمي كصورة", null, true,
                 v -> shareProgressImage()));
-        support.addView(mockSetDivider());
-        support.addView(mockSetRow("refresh", "حدّث القوائم من يوتيوب", null,
-                true, v -> refreshPlaylistsFromYouTube()));
         col.addView(support);
 
         // red-outline bottom button like the mockup (exit settings)
@@ -5212,7 +5208,7 @@ public class MainActivity extends Activity {
         footName.setIncludeFontPadding(false);
         footName.setPadding(0, dp(7), 0, dp(3));
         col.addView(footName);
-        TextView footVer = tv("الإصدار 8.2", 11.5f, MUTED, false);
+        TextView footVer = tv("الإصدار 8.3", 11.5f, MUTED, false);
         footVer.setGravity(Gravity.CENTER);
         footVer.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         footVer.setIncludeFontPadding(false);
@@ -5569,7 +5565,7 @@ public class MainActivity extends Activity {
         reorderCta.setOnClickListener(v -> showReorderPlaylists());
         col.addView(reorderCta);
         col.addView(nearlyFinishedCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 8.2", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.3", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
@@ -5775,34 +5771,24 @@ public class MainActivity extends Activity {
         greetTexts.setOrientation(LinearLayout.VERTICAL);
         greetTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
-        greetTexts.addView(tv((hour < 12 ? "صباح الخير، سعد" : "مساء الخير، سعد"), 21, TEXT, true));
+        // v8.3: greeting + level each on ONE line (brand moved below the
+        // row so the weighted texts get the full width and never wrap)
+        TextView greetTitle = tv((hour < 12 ? "صباح الخير، سعد" : "مساء الخير، سعد"), 21, TEXT, true);
+        greetTitle.setSingleLine(true);
+        greetTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        greetTitle.setIncludeFontPadding(false);
+        greetTexts.addView(greetTitle);
         TextView greetSub = tv("مستوى " + levelOf() + " · " + pointsTotal()
                 + " نقطة · واصل تقدمك اليوم", 14, MUTED, false);
-        greetSub.setPadding(0, dp(3), 0, 0);
+        greetSub.setSingleLine(true);
+        greetSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        greetSub.setIncludeFontPadding(false);
+        greetSub.setPadding(0, dp(4), 0, 0);
         greetTexts.addView(greetSub);
-        greet.addView(greetTexts, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        // v8.2 mockup brand in the centre
-        LinearLayout brand = new LinearLayout(this);
-        brand.setOrientation(LinearLayout.VERTICAL);
-        brand.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        brand.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView brandName = tv("مهام يوتيوب", 19, GOLD, true);
-        brandName.setGravity(Gravity.CENTER);
-        brandName.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
-        brandName.setIncludeFontPadding(false);
-        brand.addView(brandName);
-        TextView brandSub = tv("قوائمك بذوقك", 11, MUTED, false);
-        brandSub.setGravity(Gravity.CENTER);
-        brandSub.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
-        brandSub.setIncludeFontPadding(false);
-        brandSub.setPadding(0, dp(2), 0, 0);
-        brand.addView(brandSub);
-        LinearLayout.LayoutParams brandLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        brandLp.setMarginEnd(dp(10)); brand.setLayoutParams(brandLp);
-        greet.addView(brand);
+        LinearLayout.LayoutParams gtLp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        gtLp.setMarginEnd(dp(10));
+        greet.addView(greetTexts, gtLp);
         FrameLayout bellBtn = iconBadge("bell", 48, 25, GOLD, CARD, 999);
         bellBtn.setForeground(ripple()); bellBtn.setClickable(true);
         LinearLayout.LayoutParams bellLp = new LinearLayout.LayoutParams(dp(48), dp(48));
@@ -5814,7 +5800,20 @@ public class MainActivity extends Activity {
         searchBtn.setContentDescription("قوائمي");
         searchBtn.setOnClickListener(v -> showPlaylists());
         greet.addView(searchBtn);
+        greetLp.bottomMargin = dp(8);
         col.addView(greet);
+        // v8.3: brand on its own centred single line under the greeting
+        TextView brandLine = tv("مهام يوتيوب · قوائمك بذوقك", 15, GOLD, true);
+        brandLine.setSingleLine(true);
+        brandLine.setGravity(Gravity.CENTER);
+        brandLine.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        brandLine.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams brandLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        brandLp.bottomMargin = dp(14);
+        brandLine.setLayoutParams(brandLp);
+        col.addView(brandLine);
 
         // search bar + filter + mic
         EditText search = new EditText(this);
@@ -6630,7 +6629,7 @@ public class MainActivity extends Activity {
         }
         col.addView(quick);
 
-        TextView verHome = tv("نسخة 8.2", 12, MUTED, false);
+        TextView verHome = tv("نسخة 8.3", 12, MUTED, false);
         verHome.setGravity(Gravity.CENTER);
         verHome.setPadding(0, dp(6), 0, dp(6));
         col.addView(verHome);
@@ -7071,7 +7070,7 @@ public class MainActivity extends Activity {
         };
         refresh[0].run();
 
-        TextView verPl = tv("مهام يوتيوب · نسخة 8.2", 12, MUTED, false);
+        TextView verPl = tv("مهام يوتيوب · نسخة 8.3", 12, MUTED, false);
         verPl.setGravity(Gravity.CENTER);
         verPl.setPadding(0, dp(6), 0, dp(6));
         body.addView(verPl);
@@ -7920,7 +7919,7 @@ public class MainActivity extends Activity {
         banner.addView(bnBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(46)));
         col.addView(banner);
-        TextView ver = tv("مهام يوتيوب · نسخة 8.2", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.3", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
@@ -11005,7 +11004,7 @@ public class MainActivity extends Activity {
             row.addView(sp);
         }
         col.addView(gridWrap);
-        TextView ver = tv("مهام يوتيوب · نسخة 8.2", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.3", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(8), 0, dp(6));
         col.addView(ver);
@@ -12658,7 +12657,7 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         heroTexts.setPadding(dp(14), 0, 0, 0);
         heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
-        heroTexts.addView(tv("مهام يوتيوب · نسخة 8.2", 13, MUTED, false));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 8.3", 13, MUTED, false));
         hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
