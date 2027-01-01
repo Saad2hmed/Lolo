@@ -532,7 +532,7 @@ public class MainActivity extends Activity {
         loading.setGravity(Gravity.CENTER);
         loading.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         col.addView(loading);
-        TextView ver = tv("نسخة 7.1", 13, GOLD, true);
+        TextView ver = tv("نسخة 7.2", 13, GOLD, true);
         ver.setGravity(Gravity.CENTER);
         ver.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         ver.setPadding(0, dp(34), 0, 0);
@@ -2212,18 +2212,27 @@ public class MainActivity extends Activity {
         }
         row.addView(texts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView state = tv(checked ? "شغال" : "مطفي", 13,
+                checked ? GOLD : MUTED, true);
+        state.setPadding(dp(6), 0, dp(2), 0);
+        row.addView(state);
         final Switch sw = new Switch(this);
         sw.setChecked(checked);
         sw.setShowText(false);
+        sw.setSwitchMinWidth(dp(52));
         try {
             sw.setThumbTintList(new ColorStateList(
                     new int[][]{{android.R.attr.state_checked}, {}},
-                    new int[]{ON_GOLD, MUTED}));
+                    new int[]{Color.WHITE, Color.parseColor("#E8DCC4")}));
             sw.setTrackTintList(new ColorStateList(
                     new int[][]{{android.R.attr.state_checked}, {}},
-                    new int[]{GOLD, CHIP_BG}));
+                    new int[]{GOLD, Color.parseColor("#6B543A")}));
         } catch (Exception ignored) {}
-        sw.setOnCheckedChangeListener((btn, on) -> action.run(on));
+        sw.setOnCheckedChangeListener((btn, on) -> {
+            state.setText(on ? "شغال" : "مطفي");
+            state.setTextColor(on ? GOLD : MUTED);
+            action.run(on);
+        });
         row.addView(sw);
         row.setOnClickListener(v -> sw.setChecked(!sw.isChecked()));
         return row;
@@ -2547,7 +2556,7 @@ public class MainActivity extends Activity {
             empty.setPadding(0, dp(40), 0, dp(40));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 7.1", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.2", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -2757,7 +2766,7 @@ public class MainActivity extends Activity {
         col.addView(achievementsCard());
         col.addView(summary);
         col.addView(monthlyReportCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 7.1", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.2", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 3));
     }
@@ -3169,7 +3178,7 @@ public class MainActivity extends Activity {
         col.addView(sectionTitleRow("sparkle", "الدعم وعن التطبيق"));
         LinearLayout aboutCard = designedCard();
         aboutCard.addView(cardHeader("list","عن التطبيق",
-                "مهام يوتيوب · نسخة 7.1"));
+                "مهام يوتيوب · نسخة 7.2"));
         aboutCard.addView(statRow("list","قوائمك", playlists.size() + " قائمة"));
         aboutCard.addView(divider());
         aboutCard.addView(statRow("play","فيديوهاتك", total + " فيديو"));
@@ -3239,9 +3248,10 @@ public class MainActivity extends Activity {
             texts.addView(title);
             Video next = nextVideo(p);
             TextView sub = tv(d + " من " + t + " فيديو"
-                    + (next != null ? " · التالي: " + next.title : " · خلصتها كلها"),
+                    + (next != null ? "\nالتالي: " + next.title : " · خلصتها كلها"),
                     13.5f, MUTED, false);
-            sub.setMaxLines(1); sub.setEllipsize(TextUtils.TruncateAt.END);
+            sub.setMaxLines(3); sub.setEllipsize(TextUtils.TruncateAt.END);
+            sub.setLineSpacing(dp(2), 1f);
             sub.setPadding(0, dp(5), 0, dp(9));
             texts.addView(sub);
             ProgressBar bar = new ProgressBar(this, null,
@@ -3268,7 +3278,7 @@ public class MainActivity extends Activity {
             col.addView(card);
         }
         col.addView(nearlyFinishedCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 7.1", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.2", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
@@ -3360,7 +3370,7 @@ public class MainActivity extends Activity {
         greet.addView(searchBtn);
         col.addView(greet);
 
-        // v7.1: smart plan prominent at top of home
+        // v7.2 (was v7.1): smart plan prominent at top of home
         col.addView(smartPlanCard(true));
 
         // تقدمك الكلي card
@@ -3529,7 +3539,7 @@ public class MainActivity extends Activity {
                     .show();
         });
         filterPanel.addView(sortBtn);
-        // v7.1: collapsed by default; only the filter button opens it
+        // v7.2 (was v7.1): collapsed by default; only the filter button opens it
         filterPanel.setVisibility(homeFiltersOpen ? View.VISIBLE : View.GONE);
         col.addView(filterPanel);
 
@@ -4013,7 +4023,7 @@ public class MainActivity extends Activity {
         }
         col.addView(quick);
 
-        TextView verHome = tv("نسخة 7.1", 12, MUTED, false);
+        TextView verHome = tv("نسخة 7.2", 12, MUTED, false);
         verHome.setGravity(Gravity.CENTER);
         verHome.setPadding(0, dp(6), 0, dp(6));
         col.addView(verHome);
@@ -4297,7 +4307,7 @@ public class MainActivity extends Activity {
         };
         refresh[0].run();
 
-        TextView verPl = tv("مهام يوتيوب · نسخة 7.1", 12, MUTED, false);
+        TextView verPl = tv("مهام يوتيوب · نسخة 7.2", 12, MUTED, false);
         verPl.setGravity(Gravity.CENTER);
         verPl.setPadding(0, dp(6), 0, dp(6));
         col.addView(verPl);
@@ -8554,7 +8564,7 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         heroTexts.setPadding(dp(14), 0, 0, 0);
         heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
-        heroTexts.addView(tv("مهام يوتيوب · نسخة 7.1", 13, MUTED, false));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 7.2", 13, MUTED, false));
         hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
