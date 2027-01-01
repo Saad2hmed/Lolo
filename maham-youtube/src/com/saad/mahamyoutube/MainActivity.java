@@ -202,6 +202,9 @@ public class MainActivity extends Activity {
     // v7.0 collapsible sections / tabs state
     boolean homeFiltersOpen = false;
     boolean statsMonthlyOpen = false;
+    int statsPeriod = 1; // v7.7: 0 يوم 1 أسبوع 2 شهر 3 سنة
+    boolean statsAchOpen = false;
+    boolean statsReportOpen = false;
     boolean playerToolsOpen = false;
     int playerTab = 0; // 0 summary, 1 bookmarks, 2 notes
     // v6.9 search filters: type/duration/state + persisted query
@@ -534,7 +537,7 @@ public class MainActivity extends Activity {
         loading.setGravity(Gravity.CENTER);
         loading.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         col.addView(loading);
-        TextView ver = tv("نسخة 7.6", 13, GOLD, true);
+        TextView ver = tv("نسخة 7.7", 13, GOLD, true);
         ver.setGravity(Gravity.CENTER);
         ver.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         ver.setPadding(0, dp(34), 0, 0);
@@ -1372,7 +1375,7 @@ public class MainActivity extends Activity {
             empty.setPadding(0, dp(40), 0, dp(40));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 7.6", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.7", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 0));
     }
@@ -2662,7 +2665,7 @@ public class MainActivity extends Activity {
         RingView(int percent) { super(MainActivity.this); this.percent = percent; }
         @Override protected void onDraw(Canvas c) {
             super.onDraw(c);
-            float stroke = dp(10);
+            float stroke = getHeight() > dp(90) ? dp(16) : dp(10);
             RectF rect = new RectF(stroke, stroke, getWidth() - stroke, getHeight() - stroke);
             Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
             track.setStyle(Paint.Style.STROKE); track.setStrokeWidth(stroke);
@@ -2678,7 +2681,7 @@ public class MainActivity extends Activity {
             txt.setTextAlign(Paint.Align.CENTER);
             String s = percent + "%";
             boolean big = getHeight() > dp(90);
-            if (big) txt.setTextSize(dp(22));
+            if (big) txt.setTextSize(dp(27));
             c.drawText(s, getWidth() / 2f,
                     getHeight() / 2f - (txt.descent() + txt.ascent()) / 2f - (big ? dp(8) : 0), txt);
             if (big) {
@@ -2903,7 +2906,7 @@ public class MainActivity extends Activity {
             empty.setPadding(0, dp(40), 0, dp(40));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 7.6", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.7", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -3070,52 +3073,591 @@ public class MainActivity extends Activity {
         return card;
     }
 
+    // ---------- v7.7: stats screen redesigned literally like Saad's mockup ----------
+    int finishedBetweenDays(int fromDay, int toDay) {
+        int n = 0;
+        for (Playlist p : playlists) for (Video v : p.videos) {
+            int da = prefs.getInt("doneat_" + p.id + "_" + v.position, 0);
+            if (da >= fromDay && da <= toDay && isDone(p, v)) n++;
+        }
+        return n;
+    }
+    int finishedInPeriod() {
+        long now = System.currentTimeMillis();
+        if (statsPeriod == 0) return finishedBetweenDays(dayNum(now), dayNum(now));
+        if (statsPeriod == 1) return finishedLast7Days();
+        if (statsPeriod == 2) return finishedThisMonth();
+        int year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR);
+        return finishedBetweenDays(year * 10000 + 101, year * 10000 + 1231);
+    }
+    String statsPeriodLabel() {
+        String[] labels = {"اليوم", "هذا الأسبوع", "هذا الشهر", "هذه السنة"};
+        return labels[Math.max(0, Math.min(3, statsPeriod))];
+    }
+    int inProgressVideos() {
+        int n = 0;
+        for (Playlist p : playlists) for (Video v : p.videos)
+            if (!isDone(p, v) && prefs.getInt("pos_" + v.ytId, 0) > 5000) n++;
+        return n;
+    }
+    LinearLayout statsMockCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        card.setBackground(rounded(CARD, BORDER, 1, 22));
+        card.setElevation(dp(6));
+        card.setPadding(dp(16), dp(15), dp(16), dp(15));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(14); card.setLayoutParams(lp);
+        return card;
+    }
+    TextView centerTv(String text, float size, int color, boolean bold) {
+        TextView t = tv(text, size, color, bold);
+        t.setGravity(Gravity.CENTER);
+        t.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        t.setIncludeFontPadding(false);
+        return t;
+    }
+    int statsGreen() {
+        return Color.parseColor(lightTheme ? "#15803D" : "#4ADE80");
+    }
+
     void showStats() {
         rememberScreen("stats", -1);
         screen = 0; currentPlaylist = null; currentVideo = null;
         LinearLayout col = column();
-        col.setPadding(dp(18), dp(20), dp(18), dp(28));
+        col.setPadding(dp(16), dp(18), dp(16), dp(28));
         int total = 0, done = 0;
         for (Playlist p : playlists) { total += p.videos.size(); done += doneCount(p); }
-        col.addView(heroHeader("إحصائياتك",
-                "خلصت " + done + " من " + total + " فيديو",
-                total == 0 ? 0 : done * 100 / total));
-        int weekAgo = dayNum(System.currentTimeMillis() - 6L * 86400000L);
-        int finishedWeek = 0;
-        for (Playlist p : playlists) for (Video v : p.videos) {
-            int da = prefs.getInt("doneat_" + p.id + "_" + v.position, 0);
-            if (da >= weekAgo && isDone(p, v)) finishedWeek++;
+        int pct = total == 0 ? 0 : done * 100 / total;
+        int periodDone = finishedInPeriod();
+        int challenge = challengeDone();
+
+        // --- mockup top: greeting (avatar + name right, calendar + bell left) ---
+        LinearLayout greet = new LinearLayout(this);
+        greet.setOrientation(LinearLayout.HORIZONTAL);
+        greet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        greet.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams greetLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        greetLp.bottomMargin = dp(16); greet.setLayoutParams(greetLp);
+        TextView avatar = centerTv("س", 26, GOLD, true);
+        avatar.setBackground(rounded(CARD, GOLD, 2, 999));
+        avatar.setElevation(dp(6));
+        avatar.setPadding(0, 0, 0, dp(3));
+        LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(dp(58), dp(58));
+        avLp.setMarginEnd(dp(12)); greet.addView(avatar, avLp);
+        LinearLayout greetTexts = new LinearLayout(this);
+        greetTexts.setOrientation(LinearLayout.VERTICAL);
+        greetTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        greetTexts.addView(tv(hour < 12 ? "صباح الخير،" : "مساء الخير،", 14, MUTED, false));
+        greetTexts.addView(tv("سعد", 27, TEXT, true));
+        TextView greetSub = tv("إليك ملخص إنجازاتك " + statsPeriodLabel(), 13.5f, MUTED, false);
+        greetSub.setPadding(0, dp(2), 0, 0);
+        greetTexts.addView(greetSub);
+        greet.addView(greetTexts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        FrameLayout calBtn = iconBadge("calendar", 48, 24, GOLD, CARD, 999);
+        calBtn.setForeground(ripple()); calBtn.setClickable(true);
+        calBtn.setContentDescription("التقرير الشهري");
+        LinearLayout.LayoutParams calLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+        calLp.setMarginEnd(dp(10)); calBtn.setLayoutParams(calLp);
+        calBtn.setOnClickListener(v -> {
+            statsMonthlyOpen = !statsMonthlyOpen;
+            Toast.makeText(this, statsMonthlyOpen
+                    ? "التقرير الشهري مفتوح تحت في تفاصيل تقدمك"
+                    : "اتقفل التقرير الشهري", Toast.LENGTH_SHORT).show();
+            showStats();
+        });
+        greet.addView(calBtn);
+        FrameLayout bellBtn = iconBadge("bell", 48, 24, GOLD, CARD, 999);
+        bellBtn.setForeground(ripple()); bellBtn.setClickable(true);
+        bellBtn.setContentDescription("التنبيهات");
+        bellBtn.setOnClickListener(v -> Toast.makeText(this,
+                prefs.getBoolean("reminder_on", false)
+                        ? "التذكير اليومي شغال" : "التذكير اليومي واقف، شغّله من الإعدادات",
+                Toast.LENGTH_SHORT).show());
+        greet.addView(bellBtn, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        col.addView(greet);
+
+        // --- mockup period tabs: current-period label + يوم/أسبوع/شهر/سنة ---
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        tabs.setGravity(Gravity.CENTER_VERTICAL);
+        tabs.setBackground(rounded(CARD, BORDER, 1, 999));
+        tabs.setElevation(dp(5));
+        tabs.setPadding(dp(5), dp(5), dp(5), dp(5));
+        LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tabsLp.bottomMargin = dp(14); tabs.setLayoutParams(tabsLp);
+        TextView periodLabel = centerTv(statsPeriodLabel() + "  ⌄", 15, GOLD, true);
+        periodLabel.setPadding(dp(8), dp(10), dp(8), dp(10));
+        periodLabel.setForeground(ripple()); periodLabel.setClickable(true);
+        periodLabel.setOnClickListener(v -> {
+            statsPeriod = (statsPeriod + 1) % 4; showStats();
+        });
+        tabs.addView(periodLabel, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f));
+        String[] tabNames = {"يوم", "أسبوع", "شهر", "سنة"};
+        for (int i = 0; i < tabNames.length; i++) {
+            final int pi = i;
+            boolean selected = statsPeriod == i;
+            TextView tab = centerTv(tabNames[i], 15,
+                    selected ? ON_GOLD : MUTED, selected);
+            tab.setPadding(dp(4), dp(10), dp(4), dp(10));
+            if (selected) {
+                tab.setBackground(goldGradient(999));
+                tab.setElevation(dp(4));
+            }
+            tab.setForeground(ripple()); tab.setClickable(true);
+            tab.setOnClickListener(v -> { statsPeriod = pi; showStats(); });
+            tabs.addView(tab, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
-        String[] days = prefs.getString("goal_days", "").split(",");
+        col.addView(tabs);
+
+        // --- mockup 3 stat cards: نقاطي / وقت مشاهدتك / فيديوهات منجزة ---
+        long watchMins = totalWatchMs() / 60000;
+        String watchValue = watchMins >= 60
+                ? String.format(Locale.US, "%.1f", watchMins / 60f) + " ساعة"
+                : watchMins > 0 ? watchMins + " دقيقة" : "أقل من دقيقة";
+        int points = done * 10 + displayStreak() * 5;
+        String[][] kpis = {
+                {"star", "نقاطي", String.format(Locale.US, "%,d", points),
+                        "↑ +" + (periodDone * 10) + " نقطة", statsPeriodLabel()},
+                {"clock", "وقت مشاهدتك", watchValue,
+                        "الشهر ده: " + monthlyWatchText(), "وقت حقيقي جوّه التطبيق"},
+                {"check", "فيديوهات منجزة", "" + periodDone,
+                        "↑ من أصل " + done + " الكلي", statsPeriodLabel()}};
+        LinearLayout kpiRow = new LinearLayout(this);
+        kpiRow.setOrientation(LinearLayout.HORIZONTAL);
+        kpiRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout.LayoutParams kpiRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        kpiRowLp.bottomMargin = dp(14); kpiRow.setLayoutParams(kpiRowLp);
+        for (int i = 0; i < kpis.length; i++) {
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            cell.setBackground(rounded(CARD, BORDER, 1, 20));
+            cell.setElevation(dp(6));
+            cell.setPadding(dp(12), dp(13), dp(12), dp(12));
+            LinearLayout top = new LinearLayout(this);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            FrameLayout circ = iconBadge(kpis[i][0], 38, 21,
+                    i == 0 ? ON_GOLD : GOLD, i == 0 ? GOLD : CHIP_BG, 999);
+            if (i == 0) circ.setBackground(goldGradient(999));
+            LinearLayout.LayoutParams circLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+            circLp.setMarginEnd(dp(8)); circ.setLayoutParams(circLp);
+            top.addView(circ);
+            TextView lab = tv(kpis[i][1], 13.5f, MUTED, true);
+            lab.setMaxLines(2);
+            top.addView(lab, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            cell.addView(top);
+            TextView val = tv(kpis[i][2], 25, TEXT, true);
+            val.setMaxLines(1); val.setEllipsize(TextUtils.TruncateAt.END);
+            val.setIncludeFontPadding(false);
+            val.setPadding(0, dp(9), 0, dp(3));
+            cell.addView(val);
+            TextView green = tv(kpis[i][3], 12.5f, statsGreen(), true);
+            green.setMaxLines(1); green.setEllipsize(TextUtils.TruncateAt.END);
+            cell.addView(green);
+            TextView sub = tv(kpis[i][4], 11.5f, MUTED, false);
+            sub.setMaxLines(1); sub.setEllipsize(TextUtils.TruncateAt.END);
+            sub.setPadding(0, dp(2), 0, 0);
+            cell.addView(sub);
+            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) cLp.setMarginStart(dp(10));
+            kpiRow.addView(cell, cLp);
+        }
+        col.addView(kpiRow);
+
+        // --- mockup middle: تقدم المهام (donut) + هدف الأسبوع side by side ---
+        LinearLayout mid = new LinearLayout(this);
+        mid.setOrientation(LinearLayout.HORIZONTAL);
+        mid.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout.LayoutParams midLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        midLp.bottomMargin = dp(14); mid.setLayoutParams(midLp);
+
+        LinearLayout progCard = statsMockCard();
+        LinearLayout.LayoutParams progLp = new LinearLayout.LayoutParams(0, dp(252), 1.35f);
+        progLp.bottomMargin = 0; progCard.setLayoutParams(progLp);
+        LinearLayout progHead = new LinearLayout(this);
+        progHead.setOrientation(LinearLayout.HORIZONTAL);
+        progHead.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        progHead.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout progTitles = new LinearLayout(this);
+        progTitles.setOrientation(LinearLayout.VERTICAL);
+        progTitles.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        progTitles.addView(tv("تقدم المهام", 18, TEXT, true));
+        progTitles.addView(tv("نسبة الإنجاز", 12.5f, MUTED, false));
+        progHead.addView(progTitles, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView pctChip = centerTv(pct + "% ↗", 12.5f, GOLD, true);
+        pctChip.setPadding(dp(10), dp(5), dp(10), dp(5));
+        pctChip.setBackground(rounded(CHIP_BG, BORDER, 1, 999));
+        progHead.addView(pctChip);
+        progCard.addView(progHead);
+        LinearLayout progBody = new LinearLayout(this);
+        progBody.setOrientation(LinearLayout.HORIZONTAL);
+        progBody.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        progBody.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams progBodyLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        progBodyLp.topMargin = dp(8); progBody.setLayoutParams(progBodyLp);
+        RingView ring = new RingView(pct);
+        LinearLayout.LayoutParams ringLp = new LinearLayout.LayoutParams(dp(126), dp(126));
+        ringLp.setMarginEnd(dp(12)); progBody.addView(ring, ringLp);
+        LinearLayout legend = new LinearLayout(this);
+        legend.setOrientation(LinearLayout.VERTICAL);
+        legend.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        String[][] legendRows = {
+                {"منجزة", done + " فيديو"},
+                {"قيد التنفيذ", inProgressVideos() + " فيديو"},
+                {"متبقية", (total - done) + " فيديو"}};
+        int[] legendDots = {GOLD, BORDER, MUTED};
+        for (int i = 0; i < legendRows.length; i++) {
+            LinearLayout lr = new LinearLayout(this);
+            lr.setOrientation(LinearLayout.HORIZONTAL);
+            lr.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            lr.setPadding(0, dp(6), 0, dp(6));
+            View dot = new View(this);
+            dot.setBackground(rounded(legendDots[i], legendDots[i], 0, 999));
+            LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(dp(11), dp(11));
+            dLp.setMarginEnd(dp(9)); dLp.topMargin = dp(6);
+            lr.addView(dot, dLp);
+            LinearLayout lt = new LinearLayout(this);
+            lt.setOrientation(LinearLayout.VERTICAL);
+            lt.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            lt.addView(tv(legendRows[i][0], 14, TEXT, true));
+            lt.addView(tv(legendRows[i][1], 12.5f, MUTED, false));
+            lr.addView(lt);
+            legend.addView(lr);
+        }
+        progBody.addView(legend, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        progCard.addView(progBody);
+        mid.addView(progCard);
+
+        LinearLayout goalCard2 = statsMockCard();
+        LinearLayout.LayoutParams goalLp = new LinearLayout.LayoutParams(0, dp(252), 1f);
+        goalLp.bottomMargin = 0; goalLp.setMarginStart(dp(12));
+        goalCard2.setLayoutParams(goalLp);
+        goalCard2.setForeground(ripple()); goalCard2.setClickable(true);
+        goalCard2.setOnClickListener(v -> Toast.makeText(this, challengeText(),
+                Toast.LENGTH_LONG).show());
+        LinearLayout goalHead = new LinearLayout(this);
+        goalHead.setOrientation(LinearLayout.HORIZONTAL);
+        goalHead.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        goalHead.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout trophy = iconBadge("trophy", 38, 22, GOLD, CHIP_BG, 999);
+        LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        trLp.setMarginEnd(dp(9)); trophy.setLayoutParams(trLp);
+        goalHead.addView(trophy);
+        goalHead.addView(tv("هدف الأسبوع", 17, TEXT, true));
+        goalCard2.addView(goalHead);
+        TextView goalBig = centerTv(Math.min(challenge, 5) + " / 5", 36, TEXT, true);
+        goalBig.setPadding(0, dp(16), 0, dp(4));
+        goalCard2.addView(goalBig);
+        goalCard2.addView(centerTv("فيديوهات الأسبوع", 13.5f, MUTED, false));
+        ProgressBar goalBar = goldBar(5, Math.min(challenge, 5));
+        LinearLayout.LayoutParams gbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
+        gbLp.topMargin = dp(16); gbLp.bottomMargin = dp(10);
+        goalBar.setLayoutParams(gbLp);
+        goalCard2.addView(goalBar);
+        goalCard2.addView(centerTv(challenge >= 5 ? "كسبت تحدي الأسبوع"
+                : "متبقي " + (5 - challenge) + " فيديو", 13.5f, MUTED, false));
+        LinearLayout flameRow = new LinearLayout(this);
+        flameRow.setOrientation(LinearLayout.HORIZONTAL);
+        flameRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        flameRow.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams frLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        frLp.topMargin = dp(12); flameRow.setLayoutParams(frLp);
+        IconView flame = new IconView("flame", GOLD);
+        LinearLayout.LayoutParams flLp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        flLp.setMarginEnd(dp(6)); flameRow.addView(flame, flLp);
+        flameRow.addView(tv("استمر! · سلسلة " + displayStreak() + " يوم", 13.5f, GOLD, true));
+        goalCard2.addView(flameRow);
+        mid.addView(goalCard2);
+        col.addView(mid);
+
+        // --- mockup نشاطك اليومي: gold bars, chronological right-to-left ---
+        LinearLayout actCard = statsMockCard();
+        LinearLayout actHead = new LinearLayout(this);
+        actHead.setOrientation(LinearLayout.HORIZONTAL);
+        actHead.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        actHead.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout actTitles = new LinearLayout(this);
+        actTitles.setOrientation(LinearLayout.VERTICAL);
+        actTitles.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        actTitles.addView(tv("نشاطك اليومي", 18, TEXT, true));
+        actTitles.addView(tv("عدد الفيديوهات المنجزة", 12.5f, MUTED, false));
+        actHead.addView(actTitles, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        int last7 = finishedLast7Days();
+        int prev7 = finishedBetweenDays(
+                dayNum(System.currentTimeMillis() - 13L * 86400000L),
+                dayNum(System.currentTimeMillis() - 7L * 86400000L));
+        String actChipText = prev7 > 0
+                ? ((last7 - prev7) * 100 / prev7 >= 0 ? "+" : "")
+                        + ((last7 - prev7) * 100 / prev7) + "% ↗"
+                : "+" + last7 + " فيديو ↗";
+        TextView actChip = centerTv(actChipText, 12.5f, statsGreen(), true);
+        actChip.setPadding(dp(10), dp(5), dp(10), dp(5));
+        actChip.setBackground(rounded(CHIP_BG, BORDER, 1, 999));
+        actHead.addView(actChip);
+        actCard.addView(actHead);
+        String[] dayNames = {"", "الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"};
+        int[] counts = new int[7];
+        String[] labels = new String[7];
+        int max = 0, sum = 0;
+        for (int i = 0; i < 7; i++) {
+            long when = System.currentTimeMillis() - (long) (6 - i) * 86400000L;
+            int dn = dayNum(when);
+            java.util.Calendar c = java.util.Calendar.getInstance();
+            c.setTimeInMillis(when);
+            labels[i] = dayNames[c.get(java.util.Calendar.DAY_OF_WEEK)];
+            int n = 0;
+            for (Playlist p : playlists) for (Video v : p.videos)
+                if (isDone(p, v) && prefs.getInt("doneat_" + p.id + "_" + v.position, 0) == dn) n++;
+            counts[i] = n; sum += n; if (n > max) max = n;
+        }
+        LinearLayout bars = new LinearLayout(this);
+        bars.setOrientation(LinearLayout.HORIZONTAL);
+        bars.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        bars.setGravity(Gravity.BOTTOM);
+        LinearLayout.LayoutParams barsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        barsLp.topMargin = dp(14); bars.setLayoutParams(barsLp);
+        for (int i = 0; i < 7; i++) {
+            boolean today = i == 6;
+            LinearLayout colBar = new LinearLayout(this);
+            colBar.setOrientation(LinearLayout.VERTICAL);
+            colBar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            colBar.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+            if (counts[i] > 0 && (counts[i] == max || today)) {
+                TextView bubble = centerTv("" + counts[i], 12.5f, ON_GOLD, true);
+                bubble.setPadding(dp(9), dp(3), dp(9), dp(3));
+                bubble.setBackground(goldGradient(8));
+                bubble.setElevation(dp(4));
+                LinearLayout.LayoutParams bubLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                bubLp.bottomMargin = dp(6); bubLp.gravity = Gravity.CENTER_HORIZONTAL;
+                bubble.setLayoutParams(bubLp);
+                colBar.addView(bubble);
+            } else {
+                TextView val = centerTv(counts[i] > 0 ? "" + counts[i] : " ", 12.5f, MUTED, true);
+                LinearLayout.LayoutParams valLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                valLp.bottomMargin = dp(6); val.setLayoutParams(valLp);
+                colBar.addView(val);
+            }
+            int h = max == 0 ? 14 : 14 + (int) (96f * counts[i] / max);
+            View bar = new View(this);
+            if (today || (max > 0 && counts[i] == max)) {
+                bar.setBackground(goldGradient(9));
+                bar.setElevation(dp(5));
+            } else {
+                bar.setBackground(rounded(BORDER, BORDER, 0, 9));
+                bar.setAlpha(0.55f);
+            }
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(32), dp(h));
+            bLp.gravity = Gravity.CENTER_HORIZONTAL;
+            colBar.addView(bar, bLp);
+            bars.addView(colBar, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        actCard.addView(bars);
+        View baseline = new View(this);
+        baseline.setBackgroundColor(BORDER);
+        baseline.setAlpha(0.45f);
+        LinearLayout.LayoutParams baseLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
+        baseLp.topMargin = dp(8); baseLp.bottomMargin = dp(8);
+        baseline.setLayoutParams(baseLp);
+        actCard.addView(baseline);
+        LinearLayout dayRow = new LinearLayout(this);
+        dayRow.setOrientation(LinearLayout.HORIZONTAL);
+        dayRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        for (int i = 0; i < 7; i++) {
+            boolean today = i == 6;
+            TextView lab = centerTv(today ? "النهاردة" : labels[i], 11.5f,
+                    today ? GOLD : MUTED, today);
+            lab.setMaxLines(1); lab.setEllipsize(TextUtils.TruncateAt.END);
+            dayRow.addView(lab, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        actCard.addView(dayRow);
+        if (sum == 0) {
+            TextView note = centerTv("لسه مفيش فيديوهات خلصتها الأسبوع ده، ابدأ بواحد النهاردة",
+                    13, MUTED, false);
+            note.setPadding(0, dp(10), 0, 0);
+            actCard.addView(note);
+        }
+        col.addView(actCard);
+
+        // --- mockup الإنجازات row + عرض الكل ---
+        LinearLayout achHead = new LinearLayout(this);
+        achHead.setOrientation(LinearLayout.HORIZONTAL);
+        achHead.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        achHead.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams achHeadLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        achHeadLp.bottomMargin = dp(12); achHeadLp.topMargin = dp(2);
+        achHead.setLayoutParams(achHeadLp);
+        achHead.addView(tv("الإنجازات", 20, TEXT, true),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView showAll = tv(statsAchOpen ? "اقفل الكل ›" : "عرض الكل ‹", 14, GOLD, true);
+        showAll.setPadding(dp(8), dp(6), dp(8), dp(6));
+        showAll.setForeground(ripple()); showAll.setClickable(true);
+        showAll.setOnClickListener(v -> { statsAchOpen = !statsAchOpen; showStats(); });
+        achHead.addView(showAll);
+        col.addView(achHead);
+        java.util.List<String[]> badges = allBadges();
+        int[] pick = {6, 2, 10, 9};
+        String[][] pickTitles = {
+                {"7 أيام", "متتالية"}, {"50 فيديو", "منجزة"},
+                {"أول قائمة", "كاملة"}, {"هدف", "أسبوعي"}};
+        LinearLayout achRow = new LinearLayout(this);
+        achRow.setOrientation(LinearLayout.HORIZONTAL);
+        achRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout.LayoutParams achRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        achRowLp.bottomMargin = dp(14); achRow.setLayoutParams(achRowLp);
+        for (int i = 0; i < pick.length; i++) {
+            String[] b = badges.get(Math.min(pick[i], badges.size() - 1));
+            boolean got = "1".equals(b[3]);
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.setBackground(rounded(got ? CHIP_BG : CARD, got ? GOLD : BORDER,
+                    got ? 2 : 1, 20));
+            cell.setElevation(got ? dp(9) : dp(4));
+            cell.setPadding(dp(6), dp(14), dp(6), dp(12));
+            if (!got) cell.setAlpha(0.78f);
+            cell.setForeground(ripple()); cell.setClickable(true);
+            cell.setOnClickListener(v -> { statsAchOpen = true; showStats(); });
+            FrameLayout circ = iconBadge(got ? b[0] : "lock", 50, 26,
+                    got ? ON_GOLD : GOLD, got ? GOLD : CHIP_BG, 999);
+            if (got) circ.setBackground(goldGradient(999));
+            cell.addView(circ);
+            TextView t1 = centerTv(pickTitles[i][0], 14.5f, TEXT, true);
+            t1.setMaxLines(1); t1.setEllipsize(TextUtils.TruncateAt.END);
+            t1.setPadding(0, dp(9), 0, dp(2));
+            cell.addView(t1);
+            TextView t2 = centerTv(pickTitles[i][1], 12.5f, MUTED, false);
+            t2.setMaxLines(1); t2.setEllipsize(TextUtils.TruncateAt.END);
+            cell.addView(t2);
+            TextView prog = centerTv(got ? "كسبتها" : b[4], 11.5f,
+                    got ? GOLD : MUTED, true);
+            prog.setPadding(dp(8), dp(3), dp(8), dp(3));
+            prog.setBackground(rounded(CHIP_BG, BORDER, 1, 999));
+            LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            pLp.topMargin = dp(8); pLp.gravity = Gravity.CENTER_HORIZONTAL;
+            prog.setLayoutParams(pLp);
+            cell.addView(prog);
+            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) cLp.setMarginStart(dp(10));
+            achRow.addView(cell, cLp);
+        }
+        col.addView(achRow);
+        if (statsAchOpen) col.addView(achievementsCard());
+
+        // --- mockup report banner ---
+        LinearLayout banner = new LinearLayout(this);
+        banner.setOrientation(LinearLayout.HORIZONTAL);
+        banner.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        banner.setGravity(Gravity.CENTER_VERTICAL);
+        banner.setBackground(gradientHero());
+        banner.setElevation(dp(10));
+        banner.setPadding(dp(18), dp(16), dp(18), dp(16));
+        LinearLayout.LayoutParams bannerLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bannerLp.bottomMargin = dp(16); banner.setLayoutParams(bannerLp);
+        LinearLayout bannerTexts = new LinearLayout(this);
+        bannerTexts.setOrientation(LinearLayout.VERTICAL);
+        bannerTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        bannerTexts.addView(tv(last7 > 0 ? "أنت في أفضل حالاتك!" : "بداية أسبوعك من هنا!",
+                19, TEXT, true));
+        TextView bannerSub = tv(last7 > 0
+                ? "خلصت " + last7 + " فيديو آخر 7 أيام، كمل على نفس النفس"
+                : "خلّص أول فيديو الأسبوع ده وابدأ سلسلتك", 13, MUTED, false);
+        bannerSub.setPadding(0, dp(4), 0, 0);
+        bannerTexts.addView(bannerSub);
+        banner.addView(bannerTexts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        IconView bannerIcon = new IconView("chart", GOLD);
+        LinearLayout.LayoutParams biLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        biLp.setMarginStart(dp(10)); biLp.setMarginEnd(dp(12));
+        banner.addView(bannerIcon, biLp);
+        TextView reportBtn = centerTv(statsReportOpen ? "اقفل التقرير" : "عرض التقرير ‹",
+                14, ON_GOLD, true);
+        reportBtn.setPadding(dp(16), dp(11), dp(16), dp(11));
+        reportBtn.setBackground(goldGradient(999));
+        reportBtn.setElevation(dp(6));
+        reportBtn.setForeground(ripple()); reportBtn.setClickable(true);
+        reportBtn.setOnClickListener(v -> {
+            statsReportOpen = !statsReportOpen; showStats();
+        });
+        banner.addView(reportBtn);
+        col.addView(banner);
+        if (statsReportOpen) col.addView(weeklyReportCard());
+
+        // --- details below (all previous stats features stay accessible) ---
+        LinearLayout detailsHead = new LinearLayout(this);
+        detailsHead.setOrientation(LinearLayout.HORIZONTAL);
+        detailsHead.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        detailsHead.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams dhLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dhLp.bottomMargin = dp(12); dhLp.topMargin = dp(4);
+        detailsHead.setLayoutParams(dhLp);
+        FrameLayout dhBadge = iconBadge("list", 38, 21, GOLD, CHIP_BG, 12);
+        LinearLayout.LayoutParams dhbLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        dhbLp.setMarginEnd(dp(10)); dhBadge.setLayoutParams(dhbLp);
+        detailsHead.addView(dhBadge);
+        detailsHead.addView(tv("تفاصيل تقدمك", 20, TEXT, true));
+        col.addView(detailsHead);
+        col.addView(playlistBarsCard());
+        int weekAgo = dayNum(System.currentTimeMillis() - 6L * 86400000L);
+        String[] goalDays = prefs.getString("goal_days", "").split(",");
         int watchWeek = 0, watchTotal = 0;
-        for (String d : days) {
+        for (String d : goalDays) {
             if (d.trim().isEmpty()) continue;
             watchTotal++;
             try { if (Integer.parseInt(d.trim()) >= weekAgo) watchWeek++; }
             catch (Exception ignored) {}
         }
         LinearLayout summary = designedCard();
-        summary.addView(cardHeader("chart","آخر 7 أيام","نشاطك الأسبوع ده"));
-        summary.addView(statRow("play","فيديوهات خلصتها",""+finishedWeek));
+        summary.addView(cardHeader("chart", "آخر 7 أيام", "نشاطك الأسبوع ده"));
+        summary.addView(statRow("play", "فيديوهات خلصتها", "" + last7));
         summary.addView(divider());
-        summary.addView(statRow("calendar","أيام مشاهدة",watchWeek+" (المجموع "+watchTotal+" يوم)"));
+        summary.addView(statRow("calendar", "أيام مشاهدة",
+                watchWeek + " (المجموع " + watchTotal + " يوم)"));
         summary.addView(divider());
-        summary.addView(statRow("flame","سلسلة أيامك الحالية",displayStreak()+" يوم"));
+        summary.addView(statRow("flame", "سلسلة أيامك الحالية", displayStreak() + " يوم"));
         summary.addView(divider());
-        summary.addView(statRow(goalDoneToday()?"check":"flag","هدفك اليومي",
-                goalDoneToday()?"خلصته النهاردة":"لسه ما خلصتش"));
+        summary.addView(statRow(goalDoneToday() ? "check" : "flag", "هدفك اليومي",
+                goalDoneToday() ? "خلصته النهاردة" : "لسه ما خلصتش"));
         summary.addView(divider());
-        summary.addView(statRow("clock","وقت مشاهدتك الكلي",watchTimeValue()));
-        col.addView(statsKpiRow(done, total));
-        col.addView(overallDonutCard(done, total));
-        col.addView(weeklyActivityCard());
-        col.addView(weeklyReportCard());
-        col.addView(playlistBarsCard());
-        col.addView(achievementsCard());
-        col.addView(challengeCard());
+        summary.addView(statRow("clock", "وقت مشاهدتك الكلي", watchTimeValue()));
         col.addView(summary);
+        col.addView(challengeCard());
         col.addView(monthlyReportCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 7.6", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.7", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 3));
     }
@@ -3552,7 +4094,7 @@ public class MainActivity extends Activity {
         col.addView(sectionTitleRow("sparkle", "الدعم وعن التطبيق"));
         LinearLayout aboutCard = designedCard();
         aboutCard.addView(cardHeader("list","عن التطبيق",
-                "مهام يوتيوب · نسخة 7.6"));
+                "مهام يوتيوب · نسخة 7.7"));
         aboutCard.addView(statRow("list","قوائمك", playlists.size() + " قائمة"));
         aboutCard.addView(divider());
         aboutCard.addView(statRow("play","فيديوهاتك", total + " فيديو"));
@@ -3658,7 +4200,7 @@ public class MainActivity extends Activity {
             col.addView(card);
         }
         col.addView(nearlyFinishedCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 7.6", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.7", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
@@ -4565,7 +5107,7 @@ public class MainActivity extends Activity {
         }
         col.addView(quick);
 
-        TextView verHome = tv("نسخة 7.6", 12, MUTED, false);
+        TextView verHome = tv("نسخة 7.7", 12, MUTED, false);
         verHome.setGravity(Gravity.CENTER);
         verHome.setPadding(0, dp(6), 0, dp(6));
         col.addView(verHome);
@@ -4849,7 +5391,7 @@ public class MainActivity extends Activity {
         };
         refresh[0].run();
 
-        TextView verPl = tv("مهام يوتيوب · نسخة 7.6", 12, MUTED, false);
+        TextView verPl = tv("مهام يوتيوب · نسخة 7.7", 12, MUTED, false);
         verPl.setGravity(Gravity.CENTER);
         verPl.setPadding(0, dp(6), 0, dp(6));
         col.addView(verPl);
@@ -5466,7 +6008,7 @@ public class MainActivity extends Activity {
                     + "من أدوات المشاهدة"));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 7.6", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.7", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
@@ -7956,7 +8498,7 @@ public class MainActivity extends Activity {
             row.addView(sp);
         }
         col.addView(gridWrap);
-        TextView ver = tv("مهام يوتيوب · نسخة 7.6", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.7", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(8), 0, dp(6));
         col.addView(ver);
@@ -9609,7 +10151,7 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         heroTexts.setPadding(dp(14), 0, 0, 0);
         heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
-        heroTexts.addView(tv("مهام يوتيوب · نسخة 7.6", 13, MUTED, false));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 7.7", 13, MUTED, false));
         hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
