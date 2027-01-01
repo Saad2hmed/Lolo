@@ -341,7 +341,9 @@ public class MainActivity extends Activity {
             else flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
             getWindow().getDecorView().setSystemUiVisibility(flags);
         }
+        prefs.edit().putLong("last_open_ms", System.currentTimeMillis()).apply();
         scheduleReminder();
+        scheduleInactivity();
         rootFrame = new FrameLayout(this);
         rootFrame.setBackgroundColor(BG);
         setContentView(rootFrame);
@@ -1015,6 +1017,19 @@ public class MainActivity extends Activity {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,c.getTimeInMillis(),pi);
         }catch(Exception ignored){}
     }
+    void scheduleInactivity(){
+        try{
+            AlarmManager am=(AlarmManager)getSystemService(ALARM_SERVICE);
+            Intent i=new Intent(this,InactivityReceiver.class);
+            PendingIntent pi=PendingIntent.getBroadcast(this,79,i,
+                PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+            if(!prefs.getBoolean("inactivity_on",false)){ am.cancel(pi); return; }
+            long when=prefs.getLong("last_open_ms",System.currentTimeMillis())
+                +2L*24*60*60*1000;
+            if(when<=System.currentTimeMillis()) when=System.currentTimeMillis()+60000;
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,when,pi);
+        }catch(Exception ignored){}
+    }
     String exportBackup(){
         try{
             JSONObject o=new JSONObject(); o.put("app","maham-youtube"); o.put("version",1);
@@ -1453,7 +1468,7 @@ public class MainActivity extends Activity {
             empty.setPadding(0, dp(40), 0, dp(40));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 6.1", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 6.2", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -1522,7 +1537,7 @@ public class MainActivity extends Activity {
             card.addView(bar, barLp);
             col.addView(card);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 6.1", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 6.2", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 2));
     }
@@ -1597,6 +1612,62 @@ public class MainActivity extends Activity {
             });
         });
     }
+
+    void refreshPlaylistsFromYouTube() {
+        Toast.makeText(this, "بنحدّث القوائم من يوتيوب…", Toast.LENGTH_LONG).show();
+        netPool.execute(() -> {
+            int addedTotal = 0; int checked = 0;
+            for (Playlist pl : playlists) {
+                if (pl.ytId == null || pl.ytId.isEmpty()) continue;
+                try {
+                    java.net.HttpURLConnection c = (java.net.HttpURLConnection)
+                            new java.net.URL("https://www.youtube.com/feeds/videos.xml?playlist_id="
+                                    + java.net.URLEncoder.encode(pl.ytId, "UTF-8")).openConnection();
+                    c.setRequestProperty("User-Agent", CHROME_UA);
+                    c.setConnectTimeout(12000); c.setReadTimeout(12000);
+                    InputStream in = c.getInputStream();
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    byte[] buf = new byte[8192]; int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    in.close();
+                    String xml = out.toString("UTF-8");
+                    checked++;
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                            "<yt:videoId>([A-Za-z0-9_-]{11})</yt:videoId>\\s*<yt:channelId>[^<]*</yt:channelId>\\s*<title>([^<]*)</title>")
+                            .matcher(xml);
+                    java.util.List<String[]> found = new ArrayList<>();
+                    while (m.find()) found.add(new String[]{m.group(1),
+                            m.group(2).replace("&amp;", "&").replace("&quot;", "\"")
+                                    .replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")});
+                    // RSS is newest first; add in playlist order (oldest of the new first)
+                    for (int i = found.size() - 1; i >= 0; i--) {
+                        String vidId = found.get(i)[0];
+                        boolean exists = false;
+                        for (Video v : pl.videos) if (v.ytId.equals(vidId)) { exists = true; break; }
+                        if (exists) continue;
+                        Video vid = new Video();
+                        int maxPos = 0;
+                        for (Video v : pl.videos) maxPos = Math.max(maxPos, v.position);
+                        vid.position = maxPos + 1;
+                        vid.ytId = vidId; vid.title = found.get(i)[1]; vid.added = true;
+                        pl.videos.add(vid);
+                        addedTotal++;
+                    }
+                } catch (Exception ignored) {}
+            }
+            final int fa = addedTotal, fc = checked;
+            mainHandler.post(() -> {
+                if (fa > 0) saveAddedVideos();
+                Toast.makeText(this, fc == 0
+                        ? "معرفناش نوصل ليوتيوب، اتأكد من النت وحاول تاني"
+                        : fa == 0 ? "القوائم محدثة، مفيش فيديوهات جديدة"
+                        : "اتضاف " + fa + " فيديو جديد لقوائمك 🤎",
+                        Toast.LENGTH_LONG).show();
+                showHome();
+            });
+        });
+    }
+
     void deleteAddedVideo(final Playlist p, final Video v) {
         new AlertDialog.Builder(this)
                 .setTitle("احذف الفيديو المضاف؟")
@@ -1729,6 +1800,24 @@ public class MainActivity extends Activity {
         }, prefs.getInt("reminder_hour", 20), prefs.getInt("reminder_min", 0), false).show());
         col.addView(remTime);
 
+        TextView inactTitle = tv("تنبيه لو ما فتحتش التطبيق", 20, GOLD, true);
+        inactTitle.setPadding(0, 0, 0, dp(10)); col.addView(inactTitle);
+        boolean inactOn = prefs.getBoolean("inactivity_on", false);
+        Button inactToggle = goldButton(inactOn ? "\u2713 التنبيه شغال (بعد يومين)" : "شغّل تنبيه بعد يومين من غير فتح");
+        LinearLayout.LayoutParams inactLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+        inactLp.bottomMargin = dp(20); inactToggle.setLayoutParams(inactLp);
+        inactToggle.setOnClickListener(v -> {
+            boolean now = !prefs.getBoolean("inactivity_on", false);
+            prefs.edit().putBoolean("inactivity_on", now)
+                    .putLong("last_open_ms", System.currentTimeMillis()).apply();
+            if (now) requestNotificationPermission();
+            scheduleInactivity();
+            Toast.makeText(this, now ? "هنبهك لو عدى يومين من غير ما تفتح التطبيق" : "تنبيه عدم الفتح وقف",
+                    Toast.LENGTH_SHORT).show();
+            showSettings();
+        });
+        col.addView(inactToggle);
         TextView endTitle = tv("تنبيه قبل نهاية الفيديو", 20, GOLD, true);
         endTitle.setPadding(0, 0, 0, dp(10)); col.addView(endTitle);
         boolean endOn = prefs.getBoolean("end_alert_on", true);
@@ -1744,6 +1833,14 @@ public class MainActivity extends Activity {
             showSettings();
         });
         col.addView(endToggle);
+        TextView refTitle = tv("تحديث القوائم", 20, GOLD, true);
+        refTitle.setPadding(0, 0, 0, dp(10)); col.addView(refTitle);
+        Button refBtn = goldButton("🔄  حدّث القوائم من يوتيوب");
+        LinearLayout.LayoutParams refLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+        refLp.bottomMargin = dp(20); refBtn.setLayoutParams(refLp);
+        refBtn.setOnClickListener(v -> refreshPlaylistsFromYouTube());
+        col.addView(refBtn);
         TextView bakTitle = tv("نسخة احتياطية", 20, GOLD, true);
         bakTitle.setPadding(0, 0, 0, dp(10)); col.addView(bakTitle);
         Button bakExport = goldButton("صدّر نسخة احتياطية");
@@ -1789,7 +1886,7 @@ public class MainActivity extends Activity {
         TextView about = tv("عن التطبيق", 20, GOLD, true);
         about.setPadding(0, 0, 0, dp(10));
         col.addView(about);
-        TextView aboutTxt = tv("مهام يوتيوب · نسخة 6.1\n"
+        TextView aboutTxt = tv("مهام يوتيوب · نسخة 6.2\n"
                 + playlists.size() + " قوائم · " + total + " فيديو · خلصت " + done + "\n"
                 + "علاماتك ومواضعك محفوظة على موبايلك.", 15, MUTED, false);
         aboutTxt.setPadding(dp(16), dp(16), dp(16), dp(16));
@@ -1831,6 +1928,12 @@ public class MainActivity extends Activity {
         addLp.bottomMargin = dp(18); addBtn.setLayoutParams(addLp);
         addBtn.setOnClickListener(v -> showAddByLink());
         col.addView(addBtn);
+        Button refreshBtn = chipButton("🔄  حدّث القوائم من يوتيوب");
+        LinearLayout.LayoutParams rfLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+        rfLp.bottomMargin = dp(18); refreshBtn.setLayoutParams(rfLp);
+        refreshBtn.setOnClickListener(v -> refreshPlaylistsFromYouTube());
+        col.addView(refreshBtn);
 
         // continue-watching horizontal row
         LinearLayout contRow = new LinearLayout(this);
@@ -1881,7 +1984,7 @@ public class MainActivity extends Activity {
 
         // search
         EditText search = new EditText(this);
-        search.setHint("ابحث في قوائمك وفيديوهاتك…");
+        search.setHint("ابحث في قوائمك وفيديوهاتك وملاحظاتك…");
         search.setTextSize(16);
         search.setTextColor(TEXT);
         search.setHintTextColor(MUTED);
@@ -1945,10 +2048,37 @@ public class MainActivity extends Activity {
                         prefs.getLong("lastwatched_" + b.id, 0),
                         prefs.getLong("lastwatched_" + a.id, 0)));
             }
+            if (!q.isEmpty()) {
+                boolean anyNote = false;
+                for (final Playlist np : playlists) for (final Video nv : np.videos) {
+                    String nt = noteOf(nv);
+                    if (nt.isEmpty() || !nt.contains(q)) continue;
+                    if (!anyNote) {
+                        TextView nh = tv("من ملاحظاتك \u270E", 20, GOLD, true);
+                        nh.setPadding(0, 0, 0, dp(10)); cardsBox.addView(nh);
+                        anyNote = true;
+                    }
+                    LinearLayout nc = new LinearLayout(this);
+                    nc.setOrientation(LinearLayout.VERTICAL);
+                    nc.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                    nc.setBackground(rounded(CARD_NEXT, GOLD, 1, 20));
+                    nc.setForeground(ripple());
+                    nc.setPadding(dp(16), dp(14), dp(16), dp(14));
+                    LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    nlp.bottomMargin = dp(12); nc.setLayoutParams(nlp);
+                    nc.addView(tv(nv.title, 17, TEXT, true));
+                    TextView npl = tv(np.title, 13, MUTED, false);
+                    npl.setPadding(0, dp(4), 0, dp(6)); nc.addView(npl);
+                    nc.addView(tv("\u270E " + nt, 15, TEXT, false));
+                    nc.setOnClickListener(v -> showPlayer(np, nv));
+                    cardsBox.addView(nc);
+                }
+            }
             for (final Playlist p : ordered) {
                 boolean match = q.isEmpty() || p.title.contains(q);
                 if (!match) {
-                    for (Video v : p.videos) if (v.title.contains(q)) { match = true; break; }
+                    for (Video v : p.videos) if (v.title.contains(q) || noteOf(v).contains(q)) { match = true; break; }
                 }
                 if (!match) continue;
                 int d = doneCount(p), t = p.videos.size();
@@ -2014,7 +2144,7 @@ public class MainActivity extends Activity {
             public void afterTextChanged(Editable e) {}
         });
 
-        TextView verHome = tv("نسخة 6.1", 12, MUTED, false);
+        TextView verHome = tv("نسخة 6.2", 12, MUTED, false);
         verHome.setGravity(Gravity.CENTER);
         verHome.setPadding(0, dp(6), 0, dp(6));
         col.addView(verHome);
@@ -2193,7 +2323,7 @@ public class MainActivity extends Activity {
         };
         refresh[0].run();
 
-        TextView verPl = tv("مهام يوتيوب · نسخة 6.1", 12, MUTED, false);
+        TextView verPl = tv("مهام يوتيوب · نسخة 6.2", 12, MUTED, false);
         verPl.setGravity(Gravity.CENTER);
         verPl.setPadding(0, dp(6), 0, dp(6));
         col.addView(verPl);
@@ -6309,7 +6439,7 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         heroTexts.setPadding(dp(14), 0, 0, 0);
         heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
-        heroTexts.addView(tv("مهام يوتيوب · نسخة 6.1", 13, MUTED, false));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 6.2", 13, MUTED, false));
         hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
