@@ -140,7 +140,7 @@ public class MainActivity extends Activity {
     }
 
     static class Video {
-        int position; String ytId; String title; int durationSecs; boolean doneDefault;
+        int position; String ytId; String title; int durationSecs; boolean doneDefault; boolean added;
     }
     static class Playlist {
         int id; String title; String ytId; List<Video> videos = new ArrayList<>();
@@ -331,6 +331,7 @@ public class MainActivity extends Activity {
     }
 
     void loadData() {
+        playlists.clear();
         try {
             InputStream in = getAssets().open("data.json");
             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -358,13 +359,51 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             Toast.makeText(this, "حصلت مشكلة في تحميل القوائم", Toast.LENGTH_LONG).show();
         }
+        loadAddedVideos();
     }
+    void loadAddedVideos() {
+        try {
+            JSONArray arr = new JSONArray(prefs.getString("added_videos", "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                for (Playlist pl : playlists) if (pl.id == o.optInt("playlistId")) {
+                    Video vid = new Video();
+                    vid.position = o.optInt("position");
+                    vid.ytId = o.optString("ytId");
+                    vid.title = o.optString("title");
+                    vid.durationSecs = o.optInt("durationSecs");
+                    vid.added = true;
+                    boolean exists = false;
+                    for (Video x : pl.videos) if (x.ytId.equals(vid.ytId)) exists = true;
+                    if (!exists && !vid.ytId.isEmpty()) pl.videos.add(vid);
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+    void saveAddedVideos() {
+        try {
+            JSONArray arr = new JSONArray();
+            for (Playlist pl : playlists) for (Video v : pl.videos) if (v.added) {
+                JSONObject o = new JSONObject();
+                o.put("playlistId", pl.id); o.put("position", v.position);
+                o.put("ytId", v.ytId); o.put("title", v.title);
+                o.put("durationSecs", v.durationSecs);
+                arr.put(o);
+            }
+            prefs.edit().putString("added_videos", arr.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+    String noteOf(Video v) { return prefs.getString("note_" + v.ytId, ""); }
 
     boolean isDone(Playlist p, Video v) {
         return prefs.getBoolean(p.id + "_" + v.position, v.doneDefault);
     }
     void setDone(Playlist p, Video v, boolean done) {
-        prefs.edit().putBoolean(p.id + "_" + v.position, done).apply();
+        SharedPreferences.Editor ed = prefs.edit()
+                .putBoolean(p.id + "_" + v.position, done);
+        if (done) ed.putInt("doneat_" + p.id + "_" + v.position,
+                dayNum(System.currentTimeMillis()));
+        ed.apply();
         if (done) recordGoalDay();
     }
     int dayNum(long t){ java.util.Calendar c=java.util.Calendar.getInstance(); c.setTimeInMillis(t);
@@ -375,7 +414,11 @@ public class MainActivity extends Activity {
         if(last==today) return;
         int yest=dayNum(System.currentTimeMillis()-86400000L);
         int streak=(last==yest)?prefs.getInt("goal_streak",0)+1:1;
-        prefs.edit().putInt("goal_last_day",today).putInt("goal_streak",streak).apply();
+        String days = prefs.getString("goal_days", "");
+        if (!("," + days + ",").contains("," + today + ","))
+            days = days.isEmpty() ? "" + today : days + "," + today;
+        prefs.edit().putInt("goal_last_day",today).putInt("goal_streak",streak)
+                .putString("goal_days", days).apply();
     }
     int displayStreak(){
         int last=prefs.getInt("goal_last_day",0);
@@ -414,6 +457,15 @@ public class MainActivity extends Activity {
                 int pp=prefs.getInt("pos_"+v.ytId,0); if(pp>0) pos.put(v.ytId,pp);
             }
             o.put("done",done); o.put("pos",pos);
+            JSONObject notes=new JSONObject(), doneAt=new JSONObject();
+            for(Playlist pl:playlists) for(Video v:pl.videos){
+                String nt=noteOf(v); if(!nt.isEmpty()) notes.put(v.ytId,nt);
+                int da=prefs.getInt("doneat_"+pl.id+"_"+v.position,0);
+                if(da>0) doneAt.put(pl.id+"_"+v.position,da);
+            }
+            o.put("notes",notes); o.put("doneAt",doneAt);
+            o.put("added",new JSONArray(prefs.getString("added_videos","[]")));
+            o.put("goal_days",prefs.getString("goal_days",""));
             o.put("goal_last_day",prefs.getInt("goal_last_day",0));
             o.put("goal_streak",prefs.getInt("goal_streak",0));
             return o.toString(2);
@@ -429,9 +481,17 @@ public class MainActivity extends Activity {
             JSONObject pos=o.optJSONObject("pos");
             if(pos!=null){ java.util.Iterator<String> it=pos.keys();
                 while(it.hasNext()){ String k=it.next(); ed.putInt("pos_"+k,pos.optInt(k)); } }
+            JSONObject notes=o.optJSONObject("notes");
+            if(notes!=null){ java.util.Iterator<String> it=notes.keys();
+                while(it.hasNext()){ String k=it.next(); ed.putString("note_"+k,notes.optString(k)); } }
+            JSONObject doneAt=o.optJSONObject("doneAt");
+            if(doneAt!=null){ java.util.Iterator<String> it=doneAt.keys();
+                while(it.hasNext()){ String k=it.next(); ed.putInt("doneat_"+k,doneAt.optInt(k)); } }
+            if(o.has("added")) ed.putString("added_videos",o.optJSONArray("added").toString());
+            if(o.has("goal_days")) ed.putString("goal_days",o.optString("goal_days"));
             if(o.has("goal_last_day")) ed.putInt("goal_last_day",o.optInt("goal_last_day"));
             if(o.has("goal_streak")) ed.putInt("goal_streak",o.optInt("goal_streak"));
-            ed.apply(); return true;
+            ed.commit(); loadData(); return true;
         }catch(Exception e){ return false; }
     }
     @Override protected void onActivityResult(int req,int res,Intent data){
@@ -680,9 +740,9 @@ public class MainActivity extends Activity {
         nav.setBackground(rounded(CARD, BORDER, 1, 0));
         nav.setPadding(dp(8), dp(8), dp(8), dp(10));
         nav.setElevation(dp(10));
-        String[] icons = {"\u25A6", "\u25B6", "\u2699"};
-        String[] labels = {"قوائمي", "أكمل المشاهدة", "الإعدادات"};
-        for (int i = 0; i < 3; i++) {
+        String[] icons = {"\u25A6", "\u25B6", "\u25A4", "\u2699"};
+        String[] labels = {"قوائمي", "أكمل المشاهدة", "إحصائيات", "الإعدادات"};
+        for (int i = 0; i < 4; i++) {
             final int idx = i;
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
@@ -698,6 +758,7 @@ public class MainActivity extends Activity {
             item.setOnClickListener(v -> {
                 if (idx == 0) showHome();
                 else if (idx == 1) showContinue();
+                else if (idx == 2) showStats();
                 else showSettings();
             });
             nav.addView(item, new LinearLayout.LayoutParams(0,
@@ -799,10 +860,160 @@ public class MainActivity extends Activity {
             empty.setPadding(0, dp(40), 0, dp(40));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 5.4", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 5.5", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
+    }
+
+    void showStats() {
+        screen = 0; currentPlaylist = null; currentVideo = null;
+        LinearLayout col = column();
+        col.setPadding(dp(18), dp(20), dp(18), dp(28));
+        int total = 0, done = 0;
+        for (Playlist p : playlists) { total += p.videos.size(); done += doneCount(p); }
+        col.addView(heroHeader("إحصائياتك",
+                "خلصت " + done + " من " + total + " فيديو",
+                total == 0 ? 0 : done * 100 / total));
+        int weekAgo = dayNum(System.currentTimeMillis() - 6L * 86400000L);
+        int finishedWeek = 0;
+        for (Playlist p : playlists) for (Video v : p.videos) {
+            int da = prefs.getInt("doneat_" + p.id + "_" + v.position, 0);
+            if (da >= weekAgo && isDone(p, v)) finishedWeek++;
+        }
+        String[] days = prefs.getString("goal_days", "").split(",");
+        int watchWeek = 0, watchTotal = 0;
+        for (String d : days) {
+            if (d.trim().isEmpty()) continue;
+            watchTotal++;
+            try { if (Integer.parseInt(d.trim()) >= weekAgo) watchWeek++; }
+            catch (Exception ignored) {}
+        }
+        TextView summary = tv("آخر 7 أيام:\n"
+                + "· فيديوهات خلصتها: " + finishedWeek + "\n"
+                + "· أيام مشاهدة: " + watchWeek + " (المجموع " + watchTotal + " يوم)\n"
+                + "· سلسلة أيامك الحالية: " + displayStreak() + " يوم",
+                17, TEXT, true);
+        summary.setPadding(dp(18), dp(16), dp(18), dp(16));
+        summary.setBackground(rounded(CARD_NEXT, GOLD, 1, 20));
+        LinearLayout.LayoutParams sumLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sumLp.bottomMargin = dp(20); summary.setLayoutParams(sumLp);
+        col.addView(summary);
+        TextView sec = tv("تقدم كل قائمة", 22, GOLD, true);
+        sec.setPadding(0, 0, 0, dp(14)); col.addView(sec);
+        for (Playlist p : playlists) {
+            int d = doneCount(p), t = p.videos.size();
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            card.setBackground(rounded(CARD, BORDER, 1, 18));
+            card.setPadding(dp(16), dp(14), dp(16), dp(14));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(12); card.setLayoutParams(lp);
+            card.addView(tv(p.title + "  ·  " + d + "/" + t
+                    + " (" + (t == 0 ? 0 : d * 100 / t) + "%)", 16, TEXT, true));
+            ProgressBar bar = new ProgressBar(this, null,
+                    android.R.attr.progressBarStyleHorizontal);
+            bar.setMax(Math.max(t, 1)); bar.setProgress(d);
+            bar.getProgressDrawable().setColorFilter(GOLD,
+                    android.graphics.PorterDuff.Mode.SRC_IN);
+            LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
+            barLp.topMargin = dp(10);
+            card.addView(bar, barLp);
+            col.addView(card);
+        }
+        TextView ver = tv("مهام يوتيوب · نسخة 5.5", 12, MUTED, false);
+        ver.setGravity(Gravity.CENTER); col.addView(ver);
+        setScreen(withBottomNav(scroll(col), 2));
+    }
+
+    void showAddByLink() {
+        final EditText input = new EditText(this);
+        input.setHint("الصق لينك فيديو يوتيوب هنا");
+        input.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        input.setPadding(dp(20), dp(16), dp(20), dp(16));
+        new AlertDialog.Builder(this)
+                .setTitle("أضف فيديو باللينك")
+                .setView(input)
+                .setPositiveButton("التالي", (d, w) -> {
+                    String url = input.getText().toString().trim();
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                            "(?:v=|youtu\\.be/|shorts/|embed/)([A-Za-z0-9_-]{11})")
+                            .matcher(url);
+                    if (!m.find()) {
+                        Toast.makeText(this, "اللينك ده مش لينك فيديو يوتيوب صح",
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    final String vidId = m.group(1);
+                    String[] names = new String[playlists.size()];
+                    for (int i = 0; i < playlists.size(); i++)
+                        names[i] = playlists.get(i).title;
+                    new AlertDialog.Builder(this)
+                            .setTitle("يتحط في أنهي قائمة؟")
+                            .setItems(names, (d2, which) ->
+                                    addVideoByLink(playlists.get(which), vidId))
+                            .setNegativeButton("إلغاء", null).show();
+                })
+                .setNegativeButton("إلغاء", null).show();
+    }
+    void addVideoByLink(final Playlist p, final String vidId) {
+        for (Video v : p.videos) if (v.ytId.equals(vidId)) {
+            Toast.makeText(this, "الفيديو ده موجود أصلًا في القائمة دي",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        Toast.makeText(this, "بنجيب اسم الفيديو…", Toast.LENGTH_SHORT).show();
+        netPool.execute(() -> {
+            String title = "فيديو مضاف باللينك";
+            try {
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection)
+                        new java.net.URL("https://www.youtube.com/oembed?url="
+                        + java.net.URLEncoder.encode(
+                        "https://www.youtube.com/watch?v=" + vidId, "UTF-8")
+                        + "&format=json").openConnection();
+                c.setRequestProperty("User-Agent", CHROME_UA);
+                c.setConnectTimeout(10000); c.setReadTimeout(10000);
+                InputStream in = c.getInputStream();
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                in.close();
+                title = new JSONObject(out.toString("UTF-8"))
+                        .optString("title", title);
+            } catch (Exception ignored) {}
+            final String ft = title;
+            mainHandler.post(() -> {
+                Video vid = new Video();
+                int maxPos = 0;
+                for (Video v : p.videos) maxPos = Math.max(maxPos, v.position);
+                vid.position = maxPos + 1;
+                vid.ytId = vidId; vid.title = ft; vid.added = true;
+                p.videos.add(vid);
+                saveAddedVideos();
+                Toast.makeText(this, "اتضاف الفيديو لقائمة " + p.title,
+                        Toast.LENGTH_LONG).show();
+                showPlaylist(p);
+            });
+        });
+    }
+    void deleteAddedVideo(final Playlist p, final Video v) {
+        new AlertDialog.Builder(this)
+                .setTitle("احذف الفيديو المضاف؟")
+                .setMessage(v.title)
+                .setPositiveButton("احذف", (d, w) -> {
+                    p.videos.remove(v);
+                    prefs.edit().remove(p.id + "_" + v.position)
+                            .remove("note_" + v.ytId)
+                            .remove("pos_" + v.ytId).apply();
+                    saveAddedVideos();
+                    Toast.makeText(this, "اتحذف الفيديو", Toast.LENGTH_SHORT).show();
+                    showPlaylist(p);
+                })
+                .setNegativeButton("لأ", null).show();
     }
 
     void showSettings() {
@@ -924,13 +1135,13 @@ public class MainActivity extends Activity {
         TextView about = tv("عن التطبيق", 20, GOLD, true);
         about.setPadding(0, 0, 0, dp(10));
         col.addView(about);
-        TextView aboutTxt = tv("مهام يوتيوب · نسخة 5.4\n"
+        TextView aboutTxt = tv("مهام يوتيوب · نسخة 5.5\n"
                 + playlists.size() + " قوائم · " + total + " فيديو · خلصت " + done + "\n"
                 + "علاماتك ومواضعك محفوظة على موبايلك.", 15, MUTED, false);
         aboutTxt.setPadding(dp(16), dp(16), dp(16), dp(16));
         aboutTxt.setBackground(rounded(CARD, BORDER, 1, 20));
         col.addView(aboutTxt);
-        setScreen(withBottomNav(scroll(col), 2));
+        setScreen(withBottomNav(scroll(col), 3));
     }
 
     // ---------- home ----------
@@ -950,6 +1161,12 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         gLp.bottomMargin = dp(18); goalCard.setLayoutParams(gLp);
         col.addView(goalCard);
+        Button addBtn = goldButton("+  أضف فيديو باللينك");
+        LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+        addLp.bottomMargin = dp(18); addBtn.setLayoutParams(addLp);
+        addBtn.setOnClickListener(v -> showAddByLink());
+        col.addView(addBtn);
 
         // continue-watching horizontal row
         LinearLayout contRow = new LinearLayout(this);
@@ -1119,7 +1336,7 @@ public class MainActivity extends Activity {
             public void afterTextChanged(Editable e) {}
         });
 
-        TextView verHome = tv("نسخة 5.4", 12, MUTED, false);
+        TextView verHome = tv("نسخة 5.5", 12, MUTED, false);
         verHome.setGravity(Gravity.CENTER);
         verHome.setPadding(0, dp(6), 0, dp(6));
         col.addView(verHome);
@@ -1248,7 +1465,7 @@ public class MainActivity extends Activity {
         };
         refresh[0].run();
 
-        TextView verPl = tv("مهام يوتيوب · نسخة 5.4", 12, MUTED, false);
+        TextView verPl = tv("مهام يوتيوب · نسخة 5.5", 12, MUTED, false);
         verPl.setGravity(Gravity.CENTER);
         verPl.setPadding(0, dp(6), 0, dp(6));
         col.addView(verPl);
@@ -1330,7 +1547,8 @@ public class MainActivity extends Activity {
             nxt.setPadding(0, 0, 0, dp(2));
             texts.addView(nxt);
         }
-        TextView t = tv(v.position + ". " + v.title, 16, done ? MUTED : TEXT, false);
+        TextView t = tv(v.position + ". " + v.title
+                + (noteOf(v).isEmpty() ? "" : "  \u270E"), 16, done ? MUTED : TEXT, false);
         t.setMaxLines(2);
         t.setEllipsize(TextUtils.TruncateAt.END);
         if (done) t.setPaintFlags(t.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
@@ -1349,6 +1567,9 @@ public class MainActivity extends Activity {
         row.setOnClickListener(view -> {
             if (playlistScroll != null) scrollYPlaylist = playlistScroll.getScrollY();
             showPlayer(p, v);
+        });
+        if (v.added) row.setOnLongClickListener(view -> {
+            deleteAddedVideo(p, v); return true;
         });
         return row;
     }
@@ -1898,6 +2119,31 @@ public class MainActivity extends Activity {
         secondary.setLayoutParams(secLp);
         content.addView(secondary);
 
+        TextView noteTitle = tv("ملاحظتي على الفيديو", 17, GOLD, true);
+        noteTitle.setPadding(0, 0, 0, dp(8));
+        content.addView(noteTitle);
+        final EditText noteInput = new EditText(this);
+        noteInput.setHint("اكتب ملاحظتك هنا…");
+        noteInput.setText(noteOf(v));
+        noteInput.setTextSize(16); noteInput.setTextColor(TEXT);
+        noteInput.setHintTextColor(MUTED);
+        noteInput.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        noteInput.setGravity(Gravity.TOP | Gravity.START);
+        noteInput.setMinLines(2);
+        noteInput.setBackground(rounded(CARD, BORDER, 1, 16));
+        noteInput.setPadding(dp(16), dp(12), dp(16), dp(12));
+        content.addView(noteInput);
+        Button noteSave = chipButton("احفظ الملاحظة");
+        LinearLayout.LayoutParams nsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        nsLp.topMargin = dp(10); nsLp.bottomMargin = dp(18);
+        noteSave.setLayoutParams(nsLp);
+        noteSave.setOnClickListener(view -> {
+            prefs.edit().putString("note_" + v.ytId,
+                    noteInput.getText().toString().trim()).apply();
+            Toast.makeText(this, "اتحفظت ملاحظتك", Toast.LENGTH_SHORT).show();
+        });
+        content.addView(noteSave);
         Button doneBtn = goldButton(isDone(p, v) ? "\u2713 خلصته قبل كده" : "\u2713  خلصت الفيديو ده");
         doneBtn.setBackground(goldGradient(18));
         doneBtn.setTextSize(17);
@@ -4382,7 +4628,7 @@ public class MainActivity extends Activity {
         Toast.makeText(this, "بنجهز التلخيص...", Toast.LENGTH_SHORT).show();
         netPool.execute(() -> {
             String summary = null;
-            try { summary = fetchCaptionSummary(v.ytId); }
+            try { summary = fetchCaptionSummary(v.ytId, v.title); }
             catch (Exception ignored) {}
             final String result = summary;
             mainHandler.post(() -> {
@@ -4416,7 +4662,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    String fetchCaptionSummary(String videoId) throws Exception {
+    String fetchCaptionSummary(String videoId, String title) throws Exception {
         String[][] capClients = {
             {"IOS", "21.26.4",
              "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
@@ -4480,7 +4726,7 @@ public class MainActivity extends Activity {
                 if (!utf8.isEmpty()) text.append(utf8).append(' ');
             }
         }
-        return extractiveSummary(text.toString());
+        return extractiveSummary(text.toString(), title);
     }
 
     // Timed caption cues for the الترجمة overlay: same track choice
@@ -4612,7 +4858,7 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    String extractiveSummary(String raw) {
+    String extractiveSummary(String raw, String title) {
         String text = cleanCaptionText(raw);
         if (text.length() < 80) return null;
         List<String> sentences = new ArrayList<>();
@@ -4673,11 +4919,37 @@ public class MainActivity extends Activity {
                 if (f != null) { sum += Math.min(f, 12); counted++; }
             }
             double score = counted > 0 ? sum / counted : 0;
+            // Title keywords: sentences about the video's topic win.
+            if (title != null) {
+                for (String w : title.toLowerCase(Locale.US)
+                        .split("[^\\p{L}\\p{N}]+")) {
+                    if (w.length() > 3 && !stop.contains(w)
+                            && low.contains(w)) score += 0.9;
+                }
+            }
+            // Numbers, percentages and named entities signal substance.
+            if (low.matches(".*[0-9٠-٩].*")) score += 0.8;
+            if (low.contains("%") || low.contains("في المية")
+                    || low.contains("بالمية")) score += 0.5;
+            for (String w : snt.split("\\s+")) {
+                if (w.length() > 2 && Character.isUpperCase(w.charAt(0))
+                        && !w.equals(w.toUpperCase(Locale.US))) score += 0.25;
+            }
+            // Filler / greeting / subscribe chatter is not a key point.
+            String[] filler = {"اشترك", "subscribe", "لايك", "like and",
+                    "أهلا بيكم", "اهلا بيكم", "welcome back", "يعني يعني",
+                    "um ", "uh ", "شكرا على المشاهدة", "thanks for watching"};
+            for (String f : filler) if (low.contains(f)) score -= 2.5;
+            // Sweet-spot length for a key sentence.
+            if (snt.length() >= 60 && snt.length() <= 220) score += 0.5;
+            if (snt.length() < 45) score -= 0.6;
             for (String m : keyMarkers) if (low.contains(m)) score += 1.2;
             for (String m : actionMarkers) {
                 if (low.contains(m)) { score += 0.7; actionable[i] = true; }
             }
             if (i < 3) score += 0.6;
+            // Conclusion sentences often carry the takeaway.
+            if (i >= sentences.size() - 3) score += 0.5;
             if (snt.length() > 260) score -= 0.8;
             scores[i] = score;
         }
@@ -4748,7 +5020,7 @@ public class MainActivity extends Activity {
                 out.append("• ").append(trimPoint(st)).append("\n");
             }
         }
-        out.append("\n(من ترجمة الفيديو نفسه، ولو عايز تلخيص أعمق دوس «ابعت للولو»)");
+        out.append("\n(جمل مفتاحية مستخرجة من ترجمة الفيديو نفسه جوّه التطبيق، ولو عايز تلخيص أعمق دوس «ابعت للولو»)");
         return out.toString().trim();
     }
     String trimPoint(String snt) {
@@ -4941,7 +5213,7 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         heroTexts.setPadding(dp(14), 0, 0, 0);
         heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
-        heroTexts.addView(tv("مهام يوتيوب · نسخة 5.4", 13, MUTED, false));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 5.5", 13, MUTED, false));
         hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
