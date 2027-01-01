@@ -593,6 +593,36 @@ public class MainActivity extends Activity {
             +(goalDoneToday()?"✓ خلصت هدف النهاردة، برافو عليك":"لسه ما خلصتش فيديو النهاردة")
             +" · سلسلة أيامك: "+st+" يوم";
     }
+    int challengeDone(){
+        java.util.Calendar c=java.util.Calendar.getInstance();
+        c.set(java.util.Calendar.HOUR_OF_DAY,0); c.set(java.util.Calendar.MINUTE,0);
+        c.set(java.util.Calendar.SECOND,0); c.set(java.util.Calendar.MILLISECOND,0);
+        int dow=c.get(java.util.Calendar.DAY_OF_WEEK);
+        int back=(dow==java.util.Calendar.SUNDAY)?6:dow-java.util.Calendar.MONDAY;
+        c.add(java.util.Calendar.DAY_OF_YEAR,-back);
+        int start=dayNum(c.getTimeInMillis());
+        int n=0;
+        for(Playlist pl:playlists) for(Video v:pl.videos){
+            int da=prefs.getInt("doneat_"+pl.id+"_"+v.position,0);
+            if(da>=start && isDone(pl,v)) n++;
+        }
+        return n;
+    }
+    String challengeText(){
+        int n=challengeDone();
+        return "تحدي الأسبوع: خلّص 5 فيديوهات\n"
+            +(n>=5?"✓ كسبت تحدي الأسبوع، برافو عليك!":"خلصت "+n+" من 5 · فاضل لك "+(5-n))
+            +" · بيتصفر كل يوم اتنين";
+    }
+    TextView challengeCard(){
+        TextView card=tv(challengeText(),16,TEXT,true);
+        card.setPadding(dp(18),dp(16),dp(18),dp(16));
+        card.setBackground(rounded(CARD,GOLD,1,20));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin=dp(18); card.setLayoutParams(lp);
+        return card;
+    }
     void scheduleReminder(){
         try{
             AlarmManager am=(AlarmManager)getSystemService(ALARM_SERVICE);
@@ -1039,7 +1069,7 @@ public class MainActivity extends Activity {
             empty.setPadding(0, dp(40), 0, dp(40));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 5.7", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 5.8", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -1079,6 +1109,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sumLp.bottomMargin = dp(20); summary.setLayoutParams(sumLp);
         col.addView(summary);
+        col.addView(challengeCard());
         TextView sec = tv("تقدم كل قائمة", 22, GOLD, true);
         sec.setPadding(0, 0, 0, dp(14)); col.addView(sec);
         for (Playlist p : playlists) {
@@ -1104,7 +1135,7 @@ public class MainActivity extends Activity {
             card.addView(bar, barLp);
             col.addView(card);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 5.7", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 5.8", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 2));
     }
@@ -1321,7 +1352,7 @@ public class MainActivity extends Activity {
         TextView about = tv("عن التطبيق", 20, GOLD, true);
         about.setPadding(0, 0, 0, dp(10));
         col.addView(about);
-        TextView aboutTxt = tv("مهام يوتيوب · نسخة 5.7\n"
+        TextView aboutTxt = tv("مهام يوتيوب · نسخة 5.8\n"
                 + playlists.size() + " قوائم · " + total + " فيديو · خلصت " + done + "\n"
                 + "علاماتك ومواضعك محفوظة على موبايلك.", 15, MUTED, false);
         aboutTxt.setPadding(dp(16), dp(16), dp(16), dp(16));
@@ -1347,6 +1378,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         gLp.bottomMargin = dp(18); goalCard.setLayoutParams(gLp);
         col.addView(goalCard);
+        col.addView(challengeCard());
         Button addBtn = goldButton("+  أضف فيديو باللينك");
         LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
@@ -1536,7 +1568,7 @@ public class MainActivity extends Activity {
             public void afterTextChanged(Editable e) {}
         });
 
-        TextView verHome = tv("نسخة 5.7", 12, MUTED, false);
+        TextView verHome = tv("نسخة 5.8", 12, MUTED, false);
         verHome.setGravity(Gravity.CENTER);
         verHome.setPadding(0, dp(6), 0, dp(6));
         col.addView(verHome);
@@ -1597,6 +1629,14 @@ public class MainActivity extends Activity {
         chLp.bottomMargin = dp(14);
         chips.setLayoutParams(chLp);
         col.addView(chips);
+        final LinearLayout chips2 = new LinearLayout(this);
+        chips2.setOrientation(LinearLayout.HORIZONTAL);
+        chips2.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout.LayoutParams ch2Lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ch2Lp.bottomMargin = dp(14);
+        chips2.setLayoutParams(ch2Lp);
+        col.addView(chips2);
 
         final LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -1646,10 +1686,48 @@ public class MainActivity extends Activity {
                 chips.addView(chip);
             }
 
+            chips2.removeAllViews();
+            String[] sortLabels2 = {"الافتراضي", "الأقصر", "الأطول"};
+            int vidSort = prefs.getInt("vid_sort", 0);
+            for (int i = 0; i < 3; i++) {
+                final int mode = i;
+                Button chip = new Button(this);
+                chip.setText((vidSort == i ? "\u2713 " : "") + sortLabels2[i]);
+                chip.setTextSize(14); chip.setAllCaps(false);
+                chip.setTypeface(Typeface.DEFAULT_BOLD);
+                if (vidSort == i) { chip.setTextColor(ON_GOLD); chip.setBackground(rounded(GOLD, GOLD, 0, 24)); }
+                else { chip.setTextColor(TEXT); chip.setBackground(rounded(CARD, BORDER, 1, 24)); }
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
+                clp.setMarginEnd(dp(8)); chip.setLayoutParams(clp);
+                chip.setPadding(dp(14), 0, dp(14), 0);
+                chip.setOnClickListener(v -> { prefs.edit().putInt("vid_sort", mode).apply(); refresh[0].run(); });
+                chips2.addView(chip);
+            }
+            boolean hideDone = prefs.getBoolean("hide_done", false);
+            Button hideChip = new Button(this);
+            hideChip.setText((hideDone ? "\u2713 " : "") + "إخفاء المخلص");
+            hideChip.setTextSize(14); hideChip.setAllCaps(false);
+            hideChip.setTypeface(Typeface.DEFAULT_BOLD);
+            if (hideDone) { hideChip.setTextColor(ON_GOLD); hideChip.setBackground(rounded(GOLD, GOLD, 0, 24)); }
+            else { hideChip.setTextColor(TEXT); hideChip.setBackground(rounded(CARD, BORDER, 1, 24)); }
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
+            hideChip.setLayoutParams(hlp);
+            hideChip.setPadding(dp(14), 0, dp(14), 0);
+            hideChip.setOnClickListener(v -> { prefs.edit().putBoolean("hide_done", !hideDone).apply(); refresh[0].run(); });
+            chips2.addView(hideChip);
+
             list.removeAllViews();
             Video next = nextVideo(p);
-            for (final Video v : p.videos) {
+            java.util.List<Video> orderedV = new ArrayList<>(p.videos);
+            if (vidSort == 1) Collections.sort(orderedV, (a, b) -> Integer.compare(
+                    a.durationSecs <= 0 ? Integer.MAX_VALUE : a.durationSecs,
+                    b.durationSecs <= 0 ? Integer.MAX_VALUE : b.durationSecs));
+            if (vidSort == 2) Collections.sort(orderedV, (a, b) -> Integer.compare(b.durationSecs, a.durationSecs));
+            for (final Video v : orderedV) {
                 boolean done = isDone(p, v);
+                if (hideDone && done) continue;
                 if (filter == 1 && done) continue;
                 if (filter == 2 && !done) continue;
                 boolean isNext = next != null && v.position == next.position;
@@ -1665,7 +1743,7 @@ public class MainActivity extends Activity {
         };
         refresh[0].run();
 
-        TextView verPl = tv("مهام يوتيوب · نسخة 5.7", 12, MUTED, false);
+        TextView verPl = tv("مهام يوتيوب · نسخة 5.8", 12, MUTED, false);
         verPl.setGravity(Gravity.CENTER);
         verPl.setPadding(0, dp(6), 0, dp(6));
         col.addView(verPl);
@@ -5736,7 +5814,7 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         heroTexts.setPadding(dp(14), 0, 0, 0);
         heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
-        heroTexts.addView(tv("مهام يوتيوب · نسخة 5.7", 13, MUTED, false));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 5.8", 13, MUTED, false));
         hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
