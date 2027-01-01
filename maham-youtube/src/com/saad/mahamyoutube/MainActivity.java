@@ -295,7 +295,8 @@ public class MainActivity extends Activity {
     boolean isFullscreen = false;
     boolean inPip = false;
     Button fsBtnRef;
-    // v9.1 GreenTuber-style in-video controls
+    // v9.2: duplicated controls removed; quality/speed/brightness/
+    // captions/share/volume live ONLY on the video (mockup).
     Button overlayQualityBtn; Button overlaySpeedBtn;
     TextView overlayTitleLabel; TextView overlayChannelLabel;
     long manualFsExitAt = 0;
@@ -594,7 +595,7 @@ public class MainActivity extends Activity {
         loading.setGravity(Gravity.CENTER);
         loading.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         col.addView(loading);
-        TextView ver = tv("نسخة 9.1", 13, GOLD, true);
+        TextView ver = tv("نسخة 9.2", 13, GOLD, true);
         ver.setGravity(Gravity.CENTER);
         ver.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         ver.setPadding(0, dp(34), 0, 0);
@@ -1281,7 +1282,7 @@ public class MainActivity extends Activity {
             banner.setLayoutParams(bLp);
             col.addView(banner);
         }
-        TextView ver = centerTv("مهام يوتيوب · نسخة 9.1", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 9.2", 12, MUTED, false);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 0));
@@ -1504,7 +1505,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(9));
         barLp.topMargin = dp(14); storage.addView(bar, barLp);
         col.addView(storage);
-        TextView ver = centerTv("مهام يوتيوب · نسخة 9.1", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 9.2", 12, MUTED, false);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 0));
@@ -1810,7 +1811,7 @@ public class MainActivity extends Activity {
             }
         });
         col.addView(start);
-        TextView ver = centerTv("مهام يوتيوب · نسخة 9.1", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 9.2", 12, MUTED, false);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 0));
@@ -2410,7 +2411,7 @@ public class MainActivity extends Activity {
         saveLp.topMargin = dp(6); saveLp.bottomMargin = dp(12);
         save.setLayoutParams(saveLp);
         col.addView(save);
-        TextView ver = centerTv("مهام يوتيوب · نسخة 9.1", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 9.2", 12, MUTED, false);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -2650,7 +2651,7 @@ public class MainActivity extends Activity {
         botLp.topMargin = dp(6); botLp.bottomMargin = dp(12);
         bottom.setLayoutParams(botLp);
         col.addView(bottom);
-        TextView ver = centerTv("مهام يوتيوب · نسخة 9.1", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 9.2", 12, MUTED, false);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -3308,7 +3309,7 @@ public class MainActivity extends Activity {
         addLp.bottomMargin = dp(12); addBtn.setLayoutParams(addLp);
         addBtn.setOnClickListener(v -> showDailyGoalPicker());
         col.addView(addBtn);
-        TextView ver = centerTv("مهام يوتيوب · نسخة 9.1", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 9.2", 12, MUTED, false);
         ver.setPadding(0, dp(4), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 0));
@@ -3701,7 +3702,7 @@ public class MainActivity extends Activity {
             footTv.setGravity(Gravity.CENTER);
             col.addView(footTv);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 9.1", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 9.2", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(10), 0, dp(6));
         col.addView(ver);
@@ -4315,7 +4316,7 @@ public class MainActivity extends Activity {
             fLp.setMarginStart(dp(12)); banner.addView(follow, fLp);
             col.addView(banner);
         }
-        TextView ver = centerTv("مهام يوتيوب · نسخة 9.1", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 9.2", 12, MUTED, false);
         ver.setPadding(0, dp(4), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 3));
@@ -4682,7 +4683,7 @@ public class MainActivity extends Activity {
         addBtn.setLayoutParams(addLp);
         addBtn.setOnClickListener(v -> showDailyGoal());
         col.addView(addBtn);
-        TextView ver = centerTv("مهام يوتيوب · نسخة 9.1", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 9.2", 12, MUTED, false);
         ver.setPadding(0, dp(4), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 3));
@@ -6749,7 +6750,7 @@ public class MainActivity extends Activity {
         discover.setOnClickListener(v -> showPlaylists());
         banner.addView(discover);
         col.addView(banner);
-        TextView ver = tv("مهام يوتيوب · نسخة 9.1", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 9.2", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -7549,7 +7550,7 @@ public class MainActivity extends Activity {
         col.addView(summary);
         col.addView(challengeCard());
         col.addView(monthlyReportCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 9.1", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 9.2", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 3));
     }
@@ -8188,7 +8189,7 @@ public class MainActivity extends Activity {
         footName.setIncludeFontPadding(false);
         footName.setPadding(0, dp(7), 0, dp(3));
         col.addView(footName);
-        TextView footVer = tv("الإصدار 9.1", 11.5f, MUTED, false);
+        TextView footVer = tv("الإصدار 9.2", 11.5f, MUTED, false);
         footVer.setGravity(Gravity.CENTER);
         footVer.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         footVer.setIncludeFontPadding(false);
@@ -8545,7 +8546,7 @@ public class MainActivity extends Activity {
         reorderCta.setOnClickListener(v -> showReorderPlaylists());
         col.addView(reorderCta);
         col.addView(nearlyFinishedCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 9.1", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 9.2", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
@@ -9618,7 +9619,7 @@ public class MainActivity extends Activity {
         }
         col.addView(quick);
 
-        TextView verHome = tv("نسخة 9.1", 12, MUTED, false);
+        TextView verHome = tv("نسخة 9.2", 12, MUTED, false);
         verHome.setGravity(Gravity.CENTER);
         verHome.setPadding(0, dp(6), 0, dp(6));
         col.addView(verHome);
@@ -10064,7 +10065,7 @@ public class MainActivity extends Activity {
         };
         refresh[0].run();
 
-        TextView verPl = tv("مهام يوتيوب · نسخة 9.1", 12, MUTED, false);
+        TextView verPl = tv("مهام يوتيوب · نسخة 9.2", 12, MUTED, false);
         verPl.setGravity(Gravity.CENTER);
         verPl.setPadding(0, dp(6), 0, dp(6));
         body.addView(verPl);
@@ -10310,12 +10311,8 @@ public class MainActivity extends Activity {
         }
     }
     void refreshToggleChips() {
-        if (captionsBtn != null) {
-            captionsBtn.setText(captionsOn ? "\u2713 الترجمة" : "الترجمة");
-            styleToolTile(captionsBtn, captionsOn);
-        }
         if (loopBtn != null) {
-            loopBtn.setText(loopOn ? "\u2713 التكرار" : "التكرار");
+            loopBtn.setText(loopOn ? "\u2713 تكرار" : "تكرار");
             styleToolTile(loopBtn, loopOn);
         }
         if (noMusicBtn != null) {
@@ -10323,12 +10320,12 @@ public class MainActivity extends Activity {
             styleToolTile(noMusicBtn, noMusicOn);
         }
         if (bgPlayBtn != null) {
-            bgPlayBtn.setText(bgPlayOn ? "\u2713 التشغيل بالخلفية" : "التشغيل بالخلفية");
+            bgPlayBtn.setText(bgPlayOn ? "\u2713 تشغيل في الخلفية" : "تشغيل في الخلفية");
             styleToolTile(bgPlayBtn, bgPlayOn);
         }
         if (autoPipBtn != null) {
             autoPipBtn.setText(autoPipOn()
-                    ? "\u2713 صورة في صورة" : "صورة في صورة");
+                    ? "\u2713 صورة داخل صورة" : "صورة داخل صورة");
             styleToolTile(autoPipBtn, autoPipOn());
         }
         if (audioOnlyBtn != null) {
@@ -10340,11 +10337,11 @@ public class MainActivity extends Activity {
             styleToolTile(surroundBtn, surroundOn);
         }
         if (focusBtn != null) {
-            focusBtn.setText(focusOn ? "\u2713 التركيز" : "التركيز");
+            focusBtn.setText(focusOn ? "\u2713 تركيز" : "تركيز");
             styleToolTile(focusBtn, focusOn);
         }
         if (drivingBtn != null) {
-            drivingBtn.setText(drivingOn ? "\u2713 وضع القيادة" : "وضع القيادة");
+            drivingBtn.setText(drivingOn ? "\u2713 قيادة" : "قيادة");
             styleToolTile(drivingBtn, drivingOn);
         }
         if (audioSummaryBtn != null) {
@@ -10364,22 +10361,43 @@ public class MainActivity extends Activity {
         b.setStateListAnimator(null);
         return b;
     }
-    // v9.1 mockup tool tile: gold line icon above, label below,
+    // v9.2 mockup on-video tool: gold icon above, small label
+    // below, no pill/crowd. Used for quality/speed/brightness/
+    // captions/share/volume/settings on the video only.
+    LinearLayout overlayTool(String icon, String label, String desc,
+            View.OnClickListener l) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(2), dp(2), dp(2), dp(2));
+        box.setClickable(true); box.setForeground(ripple());
+        box.setContentDescription(desc);
+        box.setOnClickListener(l);
+        IconView iv = new IconView(icon, GOLD);
+        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(22), dp(22)));
+        box.addView(iv);
+        TextView lb = tv(label, 10, Color.WHITE, false);
+        lb.setGravity(Gravity.CENTER);
+        lb.setShadowLayer(dp(2), 0, dp(1), Color.BLACK);
+        box.addView(lb);
+        return box;
+    }
+    // v9.2 mockup tool tile: gold-ring circle icon above, label below,
     // the real Button fills the tile so every handler/state stays.
     FrameLayout toolTile(Button b, String icon) {
         FrameLayout tile = new FrameLayout(this);
-        tile.setBackground(rounded(CHIP_BG, BORDER, 1, 14));
-        tile.setElevation(dp(2));
         IconView iv = new IconView(icon, GOLD);
+        iv.setBackground(rounded(CHIP_BG, GOLD, 1, 999));
+        iv.setElevation(dp(2));
         tile.setTag(iv);
-        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(27), dp(27));
+        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(46), dp(46));
         ivLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        ivLp.topMargin = dp(11);
+        ivLp.topMargin = dp(2);
         tile.addView(iv, ivLp);
         b.setBackgroundColor(Color.TRANSPARENT);
-        b.setTextColor(TEXT); b.setTextSize(12.5f);
+        b.setTextColor(TEXT); b.setTextSize(11);
         b.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        b.setPadding(dp(3), dp(40), dp(3), dp(9));
+        b.setPadding(dp(1), dp(50), dp(1), dp(2));
         b.setMaxLines(2); b.setEllipsize(TextUtils.TruncateAt.END);
         b.setIncludeFontPadding(false);
         b.setStateListAnimator(null); b.setElevation(0);
@@ -10422,12 +10440,12 @@ public class MainActivity extends Activity {
         if (b == null) return;
         if (!(b.getParent() instanceof FrameLayout)) { styleChip(b, on); return; }
         FrameLayout tile = (FrameLayout) b.getParent();
-        tile.setBackground(on ? goldGradient(14)
-                : rounded(CHIP_BG, BORDER, 1, 14));
-        b.setTextColor(on ? ON_GOLD : TEXT);
+        b.setTextColor(on ? GOLD : TEXT);
         b.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         Object tag = tile.getTag();
         if (tag instanceof IconView) {
+            ((IconView) tag).setBackground(on ? goldGradient(999)
+                    : rounded(CHIP_BG, GOLD, 1, 999));
             ((IconView) tag).color = on ? ON_GOLD : GOLD;
             ((IconView) tag).invalidate();
         }
@@ -10439,10 +10457,10 @@ public class MainActivity extends Activity {
     }
     void syncOverlayQualitySpeed() {
         if (overlayQualityBtn != null)
-            overlayQualityBtn.setText(currentQuality > 0
-                    ? currentQuality + "p" : "الجودة");
+            overlayQualityBtn.setText("الجودة\n" + (currentQuality > 0
+                    ? currentQuality + "p" : "تلقائي"));
         if (overlaySpeedBtn != null)
-            overlaySpeedBtn.setText(speedNum() + "x");
+            overlaySpeedBtn.setText("السرعة\n" + speedNum() + "x");
     }
     void cycleBrightness() {
         float cur = prefs.getFloat("video_brightness", 0.85f);
@@ -11006,7 +11024,7 @@ public class MainActivity extends Activity {
         banner.addView(bnBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(46)));
         col.addView(banner);
-        TextView ver = tv("مهام يوتيوب · نسخة 9.1", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 9.2", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
@@ -11189,7 +11207,7 @@ public class MainActivity extends Activity {
             }
         }
         if (focusBtn != null) {
-            focusBtn.setText(focusOn ? "✓ التركيز" : "التركيز");
+            focusBtn.setText(focusOn ? "✓ تركيز" : "تركيز");
             styleToolTile(focusBtn, focusOn);
         }
         try {
@@ -11891,105 +11909,87 @@ public class MainActivity extends Activity {
         ovBack.setContentDescription("رجوع للقائمة");
         ovBack.setOnClickListener(view -> showPlaylist(p));
         ovRow.addView(ovBack, new LinearLayout.LayoutParams(dp(36), dp(36)));
-        FrameLayout ovGear = iconBadge("gear", 36, 19, Color.WHITE,
-                Color.argb(105, 20, 11, 6), 999);
-        ovGear.setForeground(ripple()); ovGear.setClickable(true);
-        ovGear.setContentDescription("إعدادات المشغل");
-        ovGear.setOnClickListener(view -> new AlertDialog.Builder(this)
-                .setTitle("إعدادات المشغل")
-                .setItems(new String[]{"الجودة", "السرعة", "الترجمة",
-                        "إضاءة الفيديو", "صورة في صورة", "وضع القراءة",
-                        "تنزيلاتي", "انسخ اللينك", "افتح في GreenTuber"},
-                        (d, w) -> {
-                            if (w == 0) showQualityPicker(p, v);
-                            else if (w == 1) showSpeedPicker();
-                            else if (w == 2) toggleCaptions(v);
-                            else if (w == 3) cycleBrightness();
-                            else if (w == 4) enterPip();
-                            else if (w == 5) showReading(p, v);
-                            else if (w == 6) showDownloads();
-                            else if (w == 7) copyText(
-                                    "https://www.youtube.com/watch?v=" + v.ytId);
-                            else openGreenTuber(v);
-                        }).show());
-        LinearLayout.LayoutParams ovGearLp =
-                new LinearLayout.LayoutParams(dp(36), dp(36));
-        ovGearLp.setMarginStart(dp(6));
-        ovRow.addView(ovGear, ovGearLp);
-        overlaySpeedBtn = overlayIcon(speedNum() + "x", 14);
-        overlaySpeedBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        overlaySpeedBtn.setContentDescription("سرعة التشغيل");
-        overlaySpeedBtn.setPadding(dp(10), 0, dp(10), 0);
-        overlaySpeedBtn.setOnClickListener(view -> showSpeedPicker());
-        LinearLayout.LayoutParams ovSpLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
-        ovSpLp.setMarginStart(dp(6));
-        ovRow.addView(overlaySpeedBtn, ovSpLp);
-        overlayQualityBtn = overlayIcon("الجودة", 14);
-        overlayQualityBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        // v9.2 mockup top row (RTL): back, quality, speed,
+        // brightness, captions, share, volume, settings — icon
+        // above label, nothing else on the video, no title crowd.
+        // These six live ONLY here (removed from tools + gear menu).
+        overlayTitleLabel = null; overlayChannelLabel = null;
+        overlayQualityBtn = overlayIcon("الجودة\nتلقائي", 10);
+        overlayQualityBtn.setBackgroundColor(Color.TRANSPARENT);
+        overlayQualityBtn.setTextColor(Color.WHITE);
+        overlayQualityBtn.setGravity(Gravity.CENTER);
+        overlayQualityBtn.setIncludeFontPadding(false);
         overlayQualityBtn.setContentDescription("جودة الفيديو");
-        overlayQualityBtn.setPadding(dp(10), 0, dp(10), 0);
         overlayQualityBtn.setOnClickListener(view -> showQualityPicker(p, v));
-        LinearLayout.LayoutParams ovQLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
-        ovQLp.setMarginStart(dp(6));
-        ovRow.addView(overlayQualityBtn, ovQLp);
-        FrameLayout ovBright = iconBadge("sun", 36, 19, Color.WHITE,
-                Color.argb(105, 20, 11, 6), 999);
-        ovBright.setForeground(ripple()); ovBright.setClickable(true);
-        ovBright.setContentDescription("إضاءة الفيديو");
-        ovBright.setOnClickListener(view -> cycleBrightness());
-        LinearLayout.LayoutParams ovBrLp =
-                new LinearLayout.LayoutParams(dp(36), dp(36));
-        ovBrLp.setMarginStart(dp(6));
-        ovRow.addView(ovBright, ovBrLp);
-        LinearLayout ovTexts = new LinearLayout(this);
-        ovTexts.setOrientation(LinearLayout.VERTICAL);
-        ovTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        overlayTitleLabel = tv(v.title, 13.5f, Color.WHITE, true);
-        overlayTitleLabel.setMaxLines(1);
-        overlayTitleLabel.setEllipsize(TextUtils.TruncateAt.END);
-        overlayTitleLabel.setShadowLayer(dp(2), 0, dp(1), Color.BLACK);
-        ovTexts.addView(overlayTitleLabel);
-        overlayChannelLabel = tv(channelName, 11.5f,
-                Color.parseColor("#E8D9B8"), false);
-        overlayChannelLabel.setMaxLines(1);
-        overlayChannelLabel.setEllipsize(TextUtils.TruncateAt.END);
-        overlayChannelLabel.setShadowLayer(dp(2), 0, dp(1), Color.BLACK);
-        ovTexts.addView(overlayChannelLabel);
-        LinearLayout.LayoutParams ovTxLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        ovTxLp.setMarginStart(dp(10));
-        ovRow.addView(ovTexts, ovTxLp);
+        LinearLayout ovQuality = new LinearLayout(this);
+        ovQuality.setOrientation(LinearLayout.VERTICAL);
+        ovQuality.setGravity(Gravity.CENTER_HORIZONTAL);
+        ovQuality.setClickable(true); ovQuality.setForeground(ripple());
+        ovQuality.setContentDescription("جودة الفيديو");
+        ovQuality.setOnClickListener(view -> showQualityPicker(p, v));
+        IconView ovQIv = new IconView("cards", GOLD);
+        ovQIv.setLayoutParams(new LinearLayout.LayoutParams(dp(22), dp(22)));
+        ovQuality.addView(ovQIv);
+        ovQuality.addView(overlayQualityBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        ovRow.addView(ovQuality, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        overlaySpeedBtn = overlayIcon("السرعة\n" + speedNum() + "x", 10);
+        overlaySpeedBtn.setBackgroundColor(Color.TRANSPARENT);
+        overlaySpeedBtn.setTextColor(Color.WHITE);
+        overlaySpeedBtn.setGravity(Gravity.CENTER);
+        overlaySpeedBtn.setIncludeFontPadding(false);
+        overlaySpeedBtn.setContentDescription("سرعة التشغيل");
+        overlaySpeedBtn.setOnClickListener(view -> showSpeedPicker());
+        LinearLayout ovSpeed = new LinearLayout(this);
+        ovSpeed.setOrientation(LinearLayout.VERTICAL);
+        ovSpeed.setGravity(Gravity.CENTER_HORIZONTAL);
+        ovSpeed.setClickable(true); ovSpeed.setForeground(ripple());
+        ovSpeed.setContentDescription("سرعة التشغيل");
+        ovSpeed.setOnClickListener(view -> showSpeedPicker());
+        IconView ovSIv = new IconView("gauge", GOLD);
+        ovSIv.setLayoutParams(new LinearLayout.LayoutParams(dp(22), dp(22)));
+        ovSpeed.addView(ovSIv);
+        ovSpeed.addView(overlaySpeedBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        ovRow.addView(ovSpeed, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ovRow.addView(overlayTool("sun", "السطوع", "إضاءة الفيديو",
+                view -> cycleBrightness()),
+                new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ovRow.addView(overlayTool("captions", "الترجمة", "الترجمة",
+                view -> toggleCaptions(v)),
+                new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ovRow.addView(overlayTool("share", "مشاركة", "مشاركة",
+                view -> shareText(v.title,
+                        "https://www.youtube.com/watch?v=" + v.ytId)),
+                new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ovRow.addView(overlayTool("volume", "الصوت",
+                "كتم / تشغيل الصوت", view -> toggleMute()),
+                new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        // Gear menu keeps ONLY non-duplicated actions (copy link /
+        // GreenTuber); quality/speed/captions/brightness/PiP/
+        // downloads/reading each live in exactly one other place.
+        ovRow.addView(overlayTool("gear", "الإعدادات", "إعدادات المشغل",
+                view -> new AlertDialog.Builder(this)
+                        .setTitle("إعدادات المشغل")
+                        .setItems(new String[]{"انسخ اللينك",
+                                "افتح في GreenTuber"},
+                                (d, w) -> {
+                                    if (w == 0) copyText(
+                                            "https://www.youtube.com/watch?v="
+                                                    + v.ytId);
+                                    else openGreenTuber(v);
+                                }).show()),
+                new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         ovTop.addView(ovRow);
-        LinearLayout ovSide = new LinearLayout(this);
-        ovSide.setOrientation(LinearLayout.HORIZONTAL);
-        ovSide.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        ovSide.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams ovSideLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
-        ovSideLp.topMargin = dp(6);
-        ovSide.setLayoutParams(ovSideLp);
-        String[][] sideIcons = {{"globe", "الترجمة"}, {"share", "مشاركة"},
-                {"volume", "كتم / تشغيل الصوت"}};
-        for (int si = 0; si < sideIcons.length; si++) {
-            final int sIdx = si;
-            FrameLayout sb = iconBadge(sideIcons[si][0], 34, 18,
-                    Color.WHITE, Color.argb(105, 20, 11, 6), 999);
-            sb.setForeground(ripple()); sb.setClickable(true);
-            sb.setContentDescription(sideIcons[si][1]);
-            sb.setOnClickListener(view -> {
-                if (sIdx == 0) toggleCaptions(v);
-                else if (sIdx == 1) shareText(v.title,
-                        "https://www.youtube.com/watch?v=" + v.ytId);
-                else toggleMute();
-            });
-            LinearLayout.LayoutParams sbLp =
-                    new LinearLayout.LayoutParams(dp(34), dp(34));
-            if (si > 0) sbLp.setMarginStart(dp(6));
-            ovSide.addView(sb, sbLp);
-        }
-        ovTop.addView(ovSide);
         FrameLayout.LayoutParams ovTopLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -12225,33 +12225,28 @@ public class MainActivity extends Activity {
         }
         if (bgPlayOn) requestNotificationPermission();
 
-        // v9.1 mockup tools grid: 14 icon tiles (4 per row) +
-        // wide download tiles, then the extra features in tidy
-        // rows under «المزيد». Every button/handler preserved.
+        // v9.2 mockup tools: 17 non-duplicated tools, 5 per row,
+        // gold-ring circle icons. Quality/speed/brightness/
+        // captions/share/volume are ONLY on the video above.
         playerToolsOpen = true;
         LinearLayout chipRows = new LinearLayout(this);
         playerChipRows = chipRows;
         chipRows.setOrientation(LinearLayout.VERTICAL);
         chipRows.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        qualityBtn = chipButton("الجودة");
-        qualityBtn.setOnClickListener(view -> showQualityPicker(p, v));
-        speedBtn = chipButton(speedLabel());
-        speedBtn.setOnClickListener(view -> showSpeedPicker());
-        captionsBtn = chipButton("الترجمة");
-        captionsBtn.setOnClickListener(view -> toggleCaptions(v));
+        qualityBtn = null; speedBtn = null; captionsBtn = null;
         audioOnlyBtn = chipButton("صوت فقط");
         audioOnlyBtn.setOnClickListener(view -> toggleAudioOnly(p, v));
-        loopBtn = chipButton("التكرار");
+        loopBtn = chipButton("تكرار");
         loopBtn.setOnClickListener(view -> toggleLoop());
         noMusicBtn = chipButton("بدون موسيقى");
         noMusicBtn.setOnClickListener(view -> toggleNoMusic(p, v));
         surroundBtn = chipButton("محيطي");
         surroundBtn.setOnClickListener(view -> toggleSurround());
-        focusBtn = chipButton("التركيز");
+        focusBtn = chipButton("تركيز");
         focusBtn.setOnClickListener(view -> toggleFocus());
-        drivingBtn = chipButton("وضع القيادة");
+        drivingBtn = chipButton("قيادة");
         drivingBtn.setOnClickListener(view -> toggleDriving(p, v));
-        bgPlayBtn = chipButton("التشغيل بالخلفية");
+        bgPlayBtn = chipButton("تشغيل في الخلفية");
         bgPlayBtn.setOnClickListener(view -> {
             bgPlayOn = !bgPlayOn;
             prefs.edit().putBoolean("bgplay", bgPlayOn).apply();
@@ -12261,7 +12256,7 @@ public class MainActivity extends Activity {
                     ? "الصوت هيكمل لو خرجت من التطبيق أو قفلت الشاشة"
                     : "التشغيل في الخلفية وقف", Toast.LENGTH_LONG).show();
         });
-        bookmarkBtn = chipButton("إضافة إشارة");
+        bookmarkBtn = chipButton("إشارة مرجعية");
         bookmarkBtn.setOnClickListener(view -> addBookmark(p, v));
         sleepBtn = chipButton(sleepLabel());
         sleepBtn.setOnClickListener(view -> showSleepPicker());
@@ -12269,35 +12264,7 @@ public class MainActivity extends Activity {
         videoDownloadBtn.setOnClickListener(view -> onVideoDownloadTap(p, v));
         downloadBtn = chipButton(downloadLabel(v));
         downloadBtn.setOnClickListener(view -> onDownloadTap(p, v));
-        Button[][] mainTiles = {
-                {qualityBtn, speedBtn, captionsBtn, audioOnlyBtn},
-                {loopBtn, noMusicBtn, surroundBtn, focusBtn},
-                {drivingBtn, bgPlayBtn, bookmarkBtn, sleepBtn}};
-        String[][] mainIcons = {
-                {"gear", "gauge", "captions", "headphones"},
-                {"refresh", "music", "volume", "target"},
-                {"steering", "play", "bookmark", "moon"}};
-        for (int r = 0; r < mainTiles.length; r++) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-            for (int c = 0; c < 4; c++)
-                row.addView(toolTile(mainTiles[r][c], mainIcons[r][c]),
-                        tileLp(c == 0, 82));
-            chipRows.addView(row);
-        }
-        LinearLayout dlRow = new LinearLayout(this);
-        dlRow.setOrientation(LinearLayout.HORIZONTAL);
-        dlRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        dlRow.addView(toolWideTile(videoDownloadBtn, "download"),
-                tileLp(true, 58));
-        dlRow.addView(toolWideTile(downloadBtn, "download"),
-                tileLp(false, 58));
-        chipRows.addView(dlRow);
-        TextView moreLabel = tv("المزيد", 14, GOLD, true);
-        moreLabel.setPadding(0, dp(6), 0, dp(8));
-        chipRows.addView(moreLabel);
-        autoPipBtn = chipButton("صورة في صورة");
+        autoPipBtn = chipButton("صورة داخل صورة");
         autoPipBtn.setOnClickListener(view -> {
             boolean on = !autoPipOn();
             prefs.edit().putBoolean("auto_pip", on).apply();
@@ -12307,7 +12274,7 @@ public class MainActivity extends Activity {
                     : "صورة في صورة التلقائية وقفت، الزرار اليدوي لسه شغال",
                     Toast.LENGTH_LONG).show();
         });
-        Button downloadsBtn = chipButton("تنزيلاتي");
+        Button downloadsBtn = chipButton("التنزيلات");
         downloadsBtn.setOnClickListener(view -> showDownloads());
         nightBtn = chipButton(nightOn ? "✓ وضع ليلي" : "وضع ليلي");
         nightBtn.setOnClickListener(view -> {
@@ -12317,13 +12284,6 @@ public class MainActivity extends Activity {
             styleToolTile(nightBtn, nightOn);
             Toast.makeText(this, nightOn ? "الوضع الليلي شغال، إضاءة الفيديو أقل" : "الوضع الليلي وقف", Toast.LENGTH_SHORT).show();
         });
-        Button brightBtn = chipButton("إضاءة");
-        brightBtn.setOnClickListener(view -> cycleBrightness());
-        Button muteBtn = chipButton("كتم الصوت");
-        muteBtn.setOnClickListener(view -> toggleMute());
-        Button shareChip = chipButton("مشاركة");
-        shareChip.setOnClickListener(view -> shareText(v.title,
-                "https://www.youtube.com/watch?v=" + v.ytId));
         final Button favChip = chipButton(prefs.getBoolean("fav_" + v.ytId, false)
                 ? "✓ مفضلة" : "مفضلة");
         favChip.setOnClickListener(view -> {
@@ -12357,37 +12317,40 @@ public class MainActivity extends Activity {
                         + "\nالحالة: " + (isDone(p, v)
                             ? "خلصته" : "لسه ما خلصش"))
                 .setPositiveButton("تمام", null).show());
-        Button[][] extraTiles = {
-                {autoPipBtn, downloadsBtn, nightBtn, brightBtn},
-                {muteBtn, shareChip, favChip, saveChip}};
-        String[][] extraIcons = {
-                {"cast", "archive", "moonstar", "sun"},
-                {"volume", "share", "heart", "clock"}};
-        for (int r = 0; r < extraTiles.length; r++) {
+        Button[][] toolTiles = {
+                {audioOnlyBtn, loopBtn, noMusicBtn, surroundBtn, focusBtn},
+                {drivingBtn, bgPlayBtn, bookmarkBtn, sleepBtn, videoDownloadBtn},
+                {downloadBtn, autoPipBtn, nightBtn, downloadsBtn, favChip},
+                {saveChip, infoChip}};
+        String[][] toolIcons = {
+                {"headphones", "refresh", "music", "volume", "target"},
+                {"steering", "play", "bookmark", "moon", "download"},
+                {"download", "cast", "moonstar", "archive", "heart"},
+                {"clock", "info"}};
+        for (int r = 0; r < toolTiles.length; r++) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-            for (int c = 0; c < 4; c++)
-                row.addView(toolTile(extraTiles[r][c], extraIcons[r][c]),
-                        tileLp(c == 0, 82));
+            for (int c = 0; c < 5; c++) {
+                if (c < toolTiles[r].length)
+                    row.addView(toolTile(toolTiles[r][c], toolIcons[r][c]),
+                            tileLp(c == 0, 80));
+                else
+                    row.addView(new View(this), tileLp(false, 80));
+            }
             chipRows.addView(row);
         }
-        LinearLayout infoRow = new LinearLayout(this);
-        infoRow.setOrientation(LinearLayout.HORIZONTAL);
-        infoRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        infoRow.addView(toolTile(infoChip, "info"), tileLp(true, 82));
-        for (int c = 0; c < 3; c++)
-            infoRow.addView(new View(this), tileLp(false, 82));
-        chipRows.addView(infoRow);
         styleToolTile(nightBtn, nightOn);
         styleToolTile(favChip, prefs.getBoolean("fav_" + v.ytId, false));
         styleToolTile(saveChip, isWatchLater(v));
-        LinearLayout toolsCard = designedCard();
+        LinearLayout toolsCard = new LinearLayout(this);
+        toolsCard.setOrientation(LinearLayout.VERTICAL);
+        toolsCard.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         LinearLayout toolsHead = new LinearLayout(this);
         toolsHead.setOrientation(LinearLayout.HORIZONTAL);
         toolsHead.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         toolsHead.setGravity(Gravity.CENTER_VERTICAL);
-        toolsHead.addView(tv("الأدوات", 18, TEXT, true));
+        toolsHead.addView(tv("أدوات الفيديو", 18, TEXT, true));
         View headLine = new View(this);
         headLine.setBackgroundColor(BORDER);
         headLine.setAlpha(0.55f);
@@ -12395,7 +12358,7 @@ public class MainActivity extends Activity {
                 0, Math.max(1, dp(1)), 1f);
         hlLp.setMarginStart(dp(12)); hlLp.setMarginEnd(dp(12));
         toolsHead.addView(headLine, hlLp);
-        toolsHead.addView(tv("14 أداة", 13, MUTED, false));
+        toolsHead.addView(tv("17 أداة", 13, MUTED, false));
         LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -14708,7 +14671,7 @@ public class MainActivity extends Activity {
             row.addView(sp);
         }
         col.addView(gridWrap);
-        TextView ver = tv("مهام يوتيوب · نسخة 9.1", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 9.2", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(8), 0, dp(6));
         col.addView(ver);
@@ -16400,7 +16363,7 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         heroTexts.setPadding(dp(14), 0, 0, 0);
         heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
-        heroTexts.addView(tv("مهام يوتيوب · نسخة 9.1", 13, MUTED, false));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 9.2", 13, MUTED, false));
         hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
