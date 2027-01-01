@@ -534,7 +534,7 @@ public class MainActivity extends Activity {
         loading.setGravity(Gravity.CENTER);
         loading.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         col.addView(loading);
-        TextView ver = tv("نسخة 7.5", 13, GOLD, true);
+        TextView ver = tv("نسخة 7.6", 13, GOLD, true);
         ver.setGravity(Gravity.CENTER);
         ver.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         ver.setPadding(0, dp(34), 0, 0);
@@ -1372,7 +1372,7 @@ public class MainActivity extends Activity {
             empty.setPadding(0, dp(40), 0, dp(40));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 7.5", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.6", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 0));
     }
@@ -2903,7 +2903,7 @@ public class MainActivity extends Activity {
             empty.setPadding(0, dp(40), 0, dp(40));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 7.5", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.6", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -3115,7 +3115,7 @@ public class MainActivity extends Activity {
         col.addView(challengeCard());
         col.addView(summary);
         col.addView(monthlyReportCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 7.5", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.6", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 3));
     }
@@ -3552,7 +3552,7 @@ public class MainActivity extends Activity {
         col.addView(sectionTitleRow("sparkle", "الدعم وعن التطبيق"));
         LinearLayout aboutCard = designedCard();
         aboutCard.addView(cardHeader("list","عن التطبيق",
-                "مهام يوتيوب · نسخة 7.5"));
+                "مهام يوتيوب · نسخة 7.6"));
         aboutCard.addView(statRow("list","قوائمك", playlists.size() + " قائمة"));
         aboutCard.addView(divider());
         aboutCard.addView(statRow("play","فيديوهاتك", total + " فيديو"));
@@ -3658,7 +3658,7 @@ public class MainActivity extends Activity {
             col.addView(card);
         }
         col.addView(nearlyFinishedCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 7.5", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.6", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
@@ -4261,9 +4261,11 @@ public class MainActivity extends Activity {
                 int pct = t == 0 ? 0 : d * 100 / t;
 
                 LinearLayout card = new LinearLayout(this);
-                card.setOrientation(LinearLayout.HORIZONTAL);
+                // v7.6: vertical grid card (thumbnail on top, texts below).
+                // Horizontal + MATCH_PARENT children made huge empty cards.
+                card.setOrientation(LinearLayout.VERTICAL);
                 card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-                card.setGravity(Gravity.CENTER_VERTICAL);
+                card.setGravity(Gravity.FILL_HORIZONTAL);
                 card.setBackground(rounded(CARD, BORDER, 1, 24));
                 card.setElevation(dp(8));
                 card.setForeground(ripple());
@@ -4275,7 +4277,7 @@ public class MainActivity extends Activity {
                 // thumbnail (right in RTL) with play overlay + duration
                 FrameLayout thumbWrap = new FrameLayout(this);
                 LinearLayout.LayoutParams twLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(104));
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(96));
                 thumbWrap.setLayoutParams(twLp);
                 ImageView thumb = new ImageView(this);
                 thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -4371,7 +4373,7 @@ public class MainActivity extends Activity {
                 bottomRow.setGravity(Gravity.CENTER_VERTICAL);
                 bottomRow.setPadding(0, dp(7), 0, 0);
                 String status = t > 0 && d == t ? "مكتملة"
-                        : d > 0 ? "قيد التنفيذ · متبقي " + (t - d) + " فيديو"
+                         : d > 0 ? "قيد التنفيذ"
                         : "لسه ما بدأتش";
                 TextView statusChip = tv(status, 12.5f, GOLD, true);
                 statusChip.setPadding(dp(12), dp(5), dp(12), dp(5));
@@ -4563,7 +4565,7 @@ public class MainActivity extends Activity {
         }
         col.addView(quick);
 
-        TextView verHome = tv("نسخة 7.5", 12, MUTED, false);
+        TextView verHome = tv("نسخة 7.6", 12, MUTED, false);
         verHome.setGravity(Gravity.CENTER);
         verHome.setPadding(0, dp(6), 0, dp(6));
         col.addView(verHome);
@@ -4847,7 +4849,7 @@ public class MainActivity extends Activity {
         };
         refresh[0].run();
 
-        TextView verPl = tv("مهام يوتيوب · نسخة 7.5", 12, MUTED, false);
+        TextView verPl = tv("مهام يوتيوب · نسخة 7.6", 12, MUTED, false);
         verPl.setGravity(Gravity.CENTER);
         verPl.setPadding(0, dp(6), 0, dp(6));
         col.addView(verPl);
@@ -5464,7 +5466,7 @@ public class MainActivity extends Activity {
                     + "من أدوات المشاهدة"));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 7.5", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.6", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
@@ -7954,7 +7956,7 @@ public class MainActivity extends Activity {
             row.addView(sp);
         }
         col.addView(gridWrap);
-        TextView ver = tv("مهام يوتيوب · نسخة 7.5", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.6", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(8), 0, dp(6));
         col.addView(ver);
@@ -9607,7 +9609,7 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         heroTexts.setPadding(dp(14), 0, 0, 0);
         heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
-        heroTexts.addView(tv("مهام يوتيوب · نسخة 7.5", 13, MUTED, false));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 7.6", 13, MUTED, false));
         hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
