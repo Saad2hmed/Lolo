@@ -219,6 +219,8 @@ public class MainActivity extends Activity {
     Runnable miniTick;
     boolean splashShown = false;
     Button sleepBtn; Button downloadBtn; Button bookmarkBtn;
+    Button videoDownloadBtn; Button autoPipBtn;
+    String progressiveUrl; String pendingOfflinePath; boolean offlinePlaying = false;
     LinearLayout bookmarkList; ProgressBar downloadBar;
     Runnable sleepRunnable; long sleepEndAt=0;
     boolean wasPlayingBeforePause=false;
@@ -317,7 +319,7 @@ public class MainActivity extends Activity {
     // instantly instead of re-running extraction.
     static class CachedStream {
         List<String> candidates; String audio; String audioLow; String hlsAudio;
-        String pb; String wt; long at;
+        String pb; String wt; long at; String progressive;
         Map<Integer, String> qualities;
         String author; String channelId;
     }
@@ -532,7 +534,7 @@ public class MainActivity extends Activity {
         loading.setGravity(Gravity.CENTER);
         loading.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         col.addView(loading);
-        TextView ver = tv("نسخة 7.4", 13, GOLD, true);
+        TextView ver = tv("نسخة 7.5", 13, GOLD, true);
         ver.setGravity(Gravity.CENTER);
         ver.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         ver.setPadding(0, dp(34), 0, 0);
@@ -841,6 +843,139 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "حصلت مشكلة في تحميل القوائم", Toast.LENGTH_LONG).show();
         }
         loadAddedVideos();
+        applyPlaylistOrder();
+    }
+    // ---------- v7.5: drag reorder playlists (persisted) ----------
+    void applyPlaylistOrder() {
+        try {
+            String ord = prefs.getString("playlist_order", "");
+            if (ord == null || ord.isEmpty()) return;
+            final java.util.Map<Integer,Integer> rank = new HashMap<>();
+            String[] parts = ord.split(",");
+            for (int i = 0; i < parts.length; i++)
+                rank.put(Integer.parseInt(parts[i].trim()), i);
+            Collections.sort(playlists, (a, b) -> Integer.compare(
+                    rank.containsKey(a.id) ? rank.get(a.id) : 1000 + a.id,
+                    rank.containsKey(b.id) ? rank.get(b.id) : 1000 + b.id));
+        } catch (Exception ignored) {}
+    }
+    void savePlaylistOrder() {
+        StringBuilder sb = new StringBuilder();
+        for (Playlist pl : playlists) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(pl.id);
+        }
+        // manual order is the default sort, so it shows everywhere
+        prefs.edit().putString("playlist_order", sb.toString())
+                .putInt("sort_mode", 0).apply();
+    }
+    void showReorderPlaylists() {
+        screen = 0; currentPlaylist = null; currentVideo = null;
+        LinearLayout col = column();
+        col.setPadding(dp(18), dp(20), dp(18), dp(28));
+        int total = 0, done = 0;
+        for (Playlist pl : playlists) { total += pl.videos.size(); done += doneCount(pl); }
+        col.addView(heroHeader("رتّب قوائمك",
+                "اسحب أي قائمة من المقبض وحطها في مكانها",
+                total == 0 ? 0 : done * 100 / total));
+        LinearLayout hint = designedCard();
+        hint.addView(cardHeader("list", "ترتيبك بيتحفظ لوحده",
+                "الترتيب الجديد بيظهر في الرئيسية وقوائمي على طول"));
+        col.addView(hint);
+        final LinearLayout listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        listBox.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        col.addView(listBox);
+        final java.util.List<View> rows = new ArrayList<>();
+        for (final Playlist pl : playlists) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(rounded(CARD, BORDER, 1, 20));
+            row.setElevation(dp(5));
+            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(76));
+            rLp.bottomMargin = dp(10); row.setLayoutParams(rLp);
+            row.setTag(pl);
+            FrameLayout handle = iconBadge("list", 48, 26, ON_GOLD, GOLD, 16);
+            handle.setContentDescription("اسحب لترتيب " + pl.title);
+            LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+            hLp.setMarginEnd(dp(12)); handle.setLayoutParams(hLp);
+            row.addView(handle);
+            FrameLayout tw = new FrameLayout(this);
+            clipRounded(tw, 12);
+            ImageView thumb = new ImageView(this);
+            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            if (!pl.videos.isEmpty()) loadThumb(thumb, pl.videos.get(0).ytId);
+            tw.addView(thumb, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            LinearLayout.LayoutParams twLp = new LinearLayout.LayoutParams(dp(84), dp(54));
+            twLp.setMarginEnd(dp(12)); tw.setLayoutParams(twLp);
+            row.addView(tw);
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            texts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            TextView t = tv(pl.title, 16.5f, TEXT, true);
+            t.setMaxLines(1); t.setEllipsize(TextUtils.TruncateAt.END);
+            texts.addView(t);
+            texts.addView(tv(doneCount(pl) + " من " + pl.videos.size() + " فيديو",
+                    13, MUTED, false));
+            row.addView(texts, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            final float[] startY = new float[1];
+            final float[] startTrans = new float[1];
+            View.OnTouchListener drag = (view, event) -> {
+                int idx = rows.indexOf(row);
+                if (idx < 0) return false;
+                if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                    startY[0] = event.getRawY();
+                    startTrans[0] = row.getTranslationY();
+                    row.setElevation(dp(16));
+                    row.setScaleX(1.02f); row.setScaleY(1.02f);
+                    view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                    try { if (row.getParent() != null) row.getParent().requestDisallowInterceptTouchEvent(true); } catch (Exception ignored) {}
+                    return true;
+                } else if (event.getAction() == MotionEvent.ACTION_MOVE) {
+                    float dy = event.getRawY() - startY[0];
+                    row.setTranslationY(startTrans[0] + dy);
+                    int rowH = dp(86);
+                    int target = Math.max(0, Math.min(rows.size() - 1,
+                            idx + Math.round((startTrans[0] + dy) / rowH)));
+                    if (target != idx) {
+                        Playlist moved = playlists.remove(idx);
+                        playlists.add(target, moved);
+                        rows.remove(idx); rows.add(target, row);
+                        listBox.removeView(row);
+                        listBox.addView(row, target);
+                        startY[0] = event.getRawY();
+                        startTrans[0] = 0;
+                        row.setTranslationY(0);
+                        savePlaylistOrder();
+                        view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+                    }
+                    return true;
+                } else if (event.getAction() == MotionEvent.ACTION_UP
+                        || event.getAction() == MotionEvent.ACTION_CANCEL) {
+                    row.setTranslationY(0);
+                    row.setElevation(dp(5));
+                    row.setScaleX(1f); row.setScaleY(1f);
+                    savePlaylistOrder();
+                    Toast.makeText(this, "اتحفظ ترتيب قوائمك", Toast.LENGTH_SHORT).show();
+                    return true;
+                }
+                return false;
+            };
+            handle.setOnTouchListener(drag);
+            row.setOnTouchListener(drag);
+            rows.add(row);
+            listBox.addView(row);
+        }
+        Button doneBtn = goldButton("تمام، رجعني لقوائمي");
+        doneBtn.setOnClickListener(v -> showPlaylists());
+        col.addView(doneBtn);
+        setScreen(withBottomNav(scroll(col), 1));
     }
     void loadAddedVideos() {
         try {
@@ -1030,7 +1165,7 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    // ---------- v7.4: weekly report + watch-later ----------
+    // ---------- v7.4 (kept in 7.5): weekly report + watch-later ----------
     int finishedLast7Days() {
         int weekAgo = dayNum(System.currentTimeMillis() - 6L * 86400000L);
         int n = 0;
@@ -1237,7 +1372,7 @@ public class MainActivity extends Activity {
             empty.setPadding(0, dp(40), 0, dp(40));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 7.4", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.5", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 0));
     }
@@ -2768,7 +2903,7 @@ public class MainActivity extends Activity {
             empty.setPadding(0, dp(40), 0, dp(40));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 7.4", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.5", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -2980,7 +3115,7 @@ public class MainActivity extends Activity {
         col.addView(challengeCard());
         col.addView(summary);
         col.addView(monthlyReportCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 7.4", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.5", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 3));
     }
@@ -3331,6 +3466,31 @@ public class MainActivity extends Activity {
                 }));
         col.addView(notif);
 
+        col.addView(sectionTitleRow("play", "المشاهدة والتنزيلات"));
+        LinearLayout playCard = designedCard();
+        playCard.addView(cardHeader("play", "المشاهدة من غير نت",
+                "نزّل الفيديو بجودة خفيفة وشوفه أوفلاين"));
+        playCard.addView(settingToggleRow("sparkle", "صورة في صورة تلقائي",
+                pipSupported()
+                        ? "لو خرجت والفيديو شغال يكمل في نافذة صغيرة"
+                        : "مش متاحة على الموبايل ده",
+                autoPipOn(), on -> {
+                    prefs.edit().putBoolean("auto_pip", on).apply();
+                    updatePipParams();
+                    Toast.makeText(this, on
+                            ? "صورة في صورة التلقائية اشتغلت"
+                            : "صورة في صورة التلقائية وقفت",
+                            Toast.LENGTH_SHORT).show();
+                }));
+        playCard.addView(divider());
+        playCard.addView(settingActionRow("download", "تنزيلاتي",
+                downloadsSummary(), v -> showDownloads()));
+        playCard.addView(divider());
+        playCard.addView(settingActionRow("list", "رتّب قوائمك بالسحب",
+                "اسحب أي قائمة وحطها في مكانها",
+                v -> showReorderPlaylists()));
+        col.addView(playCard);
+
         col.addView(sectionTitleRow("archive", "قوائمك وبياناتك"));
         // data card: refresh + backup
         LinearLayout data = designedCard();
@@ -3392,7 +3552,7 @@ public class MainActivity extends Activity {
         col.addView(sectionTitleRow("sparkle", "الدعم وعن التطبيق"));
         LinearLayout aboutCard = designedCard();
         aboutCard.addView(cardHeader("list","عن التطبيق",
-                "مهام يوتيوب · نسخة 7.4"));
+                "مهام يوتيوب · نسخة 7.5"));
         aboutCard.addView(statRow("list","قوائمك", playlists.size() + " قائمة"));
         aboutCard.addView(divider());
         aboutCard.addView(statRow("play","فيديوهاتك", total + " فيديو"));
@@ -3417,6 +3577,12 @@ public class MainActivity extends Activity {
         col.addView(heroHeader("قوائمي",
                 playlists.size() + " قائمة · خلصت " + done + " من " + total + " فيديو",
                 total == 0 ? 0 : done * 100 / total));
+        Button reorderBtn = goldButton("رتّب قوائمك بالسحب");
+        LinearLayout.LayoutParams rbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+        rbLp.bottomMargin = dp(14); reorderBtn.setLayoutParams(rbLp);
+        reorderBtn.setOnClickListener(v -> showReorderPlaylists());
+        col.addView(reorderBtn);
         for (final Playlist p : playlists) {
             int d = doneCount(p), t = p.videos.size();
             int pct = t == 0 ? 0 : d * 100 / t;
@@ -3492,7 +3658,7 @@ public class MainActivity extends Activity {
             col.addView(card);
         }
         col.addView(nearlyFinishedCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 7.4", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.5", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
@@ -4397,7 +4563,7 @@ public class MainActivity extends Activity {
         }
         col.addView(quick);
 
-        TextView verHome = tv("نسخة 7.4", 12, MUTED, false);
+        TextView verHome = tv("نسخة 7.5", 12, MUTED, false);
         verHome.setGravity(Gravity.CENTER);
         verHome.setPadding(0, dp(6), 0, dp(6));
         col.addView(verHome);
@@ -4681,7 +4847,7 @@ public class MainActivity extends Activity {
         };
         refresh[0].run();
 
-        TextView verPl = tv("مهام يوتيوب · نسخة 7.4", 12, MUTED, false);
+        TextView verPl = tv("مهام يوتيوب · نسخة 7.5", 12, MUTED, false);
         verPl.setGravity(Gravity.CENTER);
         verPl.setPadding(0, dp(6), 0, dp(6));
         col.addView(verPl);
@@ -4929,6 +5095,11 @@ public class MainActivity extends Activity {
             bgPlayBtn.setText(bgPlayOn ? "\u2713 تشغيل في الخلفية" : "تشغيل في الخلفية");
             styleChip(bgPlayBtn, bgPlayOn);
         }
+        if (autoPipBtn != null) {
+            autoPipBtn.setText(autoPipOn()
+                    ? "\u2713 صورة في صورة تلقائي" : "صورة في صورة تلقائي");
+            styleChip(autoPipBtn, autoPipOn());
+        }
         if (audioOnlyBtn != null) {
             audioOnlyBtn.setText(audioOnlyOn ? "\u2713 صوت بس" : "صوت بس");
             styleChip(audioOnlyBtn, audioOnlyOn);
@@ -5085,6 +5256,220 @@ public class MainActivity extends Activity {
             Toast.makeText(this,"معرفناش نشغّل الصوت المتنزّل",Toast.LENGTH_LONG).show();
         }
     }
+
+    // ---------- v7.5: offline video download + downloads screen ----------
+    File videoFile(Video v) {
+        File dir = new File(getFilesDir(), "videos"); dir.mkdirs();
+        return new File(dir, v.ytId + ".mp4");
+    }
+    String videoDownloadLabel(Video v) {
+        return videoFile(v).exists() ? "فيديو من غير نت" : "نزّل الفيديو";
+    }
+    String fmtSize(long bytes) {
+        if (bytes >= 1024L * 1024 * 1024)
+            return String.format(Locale.US, "%.1f جيجا", bytes / 1073741824.0);
+        if (bytes >= 1024L * 1024)
+            return Math.max(1, bytes / 1024 / 1024) + " ميجا";
+        return Math.max(1, bytes / 1024) + " كيلو";
+    }
+    int downloadsCount() {
+        int n = 0;
+        File[] a = new File(getFilesDir(), "audio").listFiles();
+        File[] vd = new File(getFilesDir(), "videos").listFiles();
+        if (a != null) for (File f : a) if (f.getName().endsWith(".m4a")) n++;
+        if (vd != null) for (File f : vd) if (f.getName().endsWith(".mp4")) n++;
+        return n;
+    }
+    String downloadsSummary() {
+        int n = downloadsCount();
+        return n == 0 ? "لسه ما نزّلتش حاجة"
+                : n + " تنزيل على موبايلك، يشتغلوا من غير نت";
+    }
+    void onVideoDownloadTap(final Playlist p, final Video v) {
+        final File f = videoFile(v);
+        if (f.exists()) {
+            new AlertDialog.Builder(this).setTitle("الفيديو متنزّل على موبايلك")
+                .setMessage("حجمه " + fmtSize(f.length())
+                        + " تقريبًا، ويشتغل من غير نت خالص")
+                .setPositiveButton("شغّله من غير نت", (d, w) -> {
+                    pendingOfflinePath = f.getAbsolutePath();
+                    showPlayer(p, v);
+                })
+                .setNegativeButton("احذف التنزيل", (d, w) -> {
+                    f.delete();
+                    if (videoDownloadBtn != null)
+                        videoDownloadBtn.setText(videoDownloadLabel(v));
+                    Toast.makeText(this, "اتحذف الفيديو المتنزّل",
+                            Toast.LENGTH_SHORT).show();
+                }).setNeutralButton("إلغاء", null).show();
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("نزّل الفيديو للمشاهدة أوفلاين؟")
+            .setMessage("بصراحة: التنزيل بجودة خفيفة (360p تقريبًا حسب "
+                    + "المتاح من يوتيوب) عشان الحجم يبقى صغير، "
+                    + "وممكن ما ينفعش لبعض الفيديوهات. "
+                    + "لو ما نفعش، تنزيل الصوت لسه موجود.")
+            .setPositiveButton("نزّله", (d, w) -> startVideoDownload(p, v))
+            .setNegativeButton("إلغاء", null).show();
+    }
+    void startVideoDownload(final Playlist p, final Video v) {
+        final File f = videoFile(v);
+        Toast.makeText(this, "بننزّل الفيديو… سيبه يكمل، "
+                + "تقدر تتابع النسبة تحت", Toast.LENGTH_SHORT).show();
+        if (downloadBar != null) {
+            downloadBar.setProgress(0);
+            downloadBar.setVisibility(View.VISIBLE);
+        }
+        netPool.execute(() -> {
+            boolean ok = false; String why = "";
+            try {
+                String url = progressiveUrl;
+                if (url == null) {
+                    extractStreamCandidates(v.ytId);
+                    url = progressiveUrl;
+                }
+                if (url == null) throw new Exception("no progressive");
+                HttpURLConnection c = (HttpURLConnection)
+                        new URL(url).openConnection();
+                c.setRequestProperty("User-Agent", CHROME_UA);
+                c.setConnectTimeout(15000); c.setReadTimeout(60000);
+                long total = c.getContentLengthLong();
+                File tmp = new File(f.getParentFile(), v.ytId + ".part");
+                InputStream in = c.getInputStream();
+                FileOutputStream out = new FileOutputStream(tmp);
+                byte[] buf = new byte[65536]; int n; long got = 0;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n); got += n;
+                    if (total > 0) {
+                        final int pct = (int) (got * 100 / total);
+                        mainHandler.post(() -> {
+                            if (downloadBar != null)
+                                downloadBar.setProgress(pct);
+                        });
+                    }
+                }
+                out.close(); in.close(); c.disconnect();
+                ok = got > 100000 && tmp.renameTo(f);
+                if (!ok) tmp.delete();
+            } catch (Exception e) {
+                why = String.valueOf(e.getMessage());
+            }
+            final boolean fok = ok;
+            final String fwhy = why;
+            mainHandler.post(() -> {
+                if (downloadBar != null)
+                    downloadBar.setVisibility(View.GONE);
+                if (videoDownloadBtn != null && currentVideo == v)
+                    videoDownloadBtn.setText(videoDownloadLabel(v));
+                Toast.makeText(this, fok
+                        ? "اتنزّل الفيديو، هتلاقيه في تنزيلاتي ويشتغل من غير نت"
+                        : ("no progressive".equals(fwhy)
+                            ? "الفيديو ده ما ينفعش يتنزّل كفيديو، جرّب تنزيل الصوت"
+                            : "تنزيل الفيديو ما كملش، جرّب تاني على نت أقوى"),
+                        Toast.LENGTH_LONG).show();
+            });
+        });
+    }
+    void showDownloads() {
+        screen = 0; currentPlaylist = null; currentVideo = null;
+        LinearLayout col = column();
+        col.setPadding(dp(18), dp(20), dp(18), dp(28));
+        int total = 0, done = 0;
+        for (Playlist pl : playlists) {
+            total += pl.videos.size(); done += doneCount(pl);
+        }
+        col.addView(heroHeader("تنزيلاتي",
+                downloadsSummary(),
+                total == 0 ? 0 : done * 100 / total));
+        LinearLayout note = designedCard();
+        note.addView(cardHeader("download", "تشتغل من غير نت خالص",
+                "الفيديو المتنزّل بجودة خفيفة، والصوت أخف بكتير"));
+        col.addView(note);
+        int shown = 0;
+        for (final Playlist pl : playlists) for (final Video v : pl.videos) {
+            final File vf = videoFile(v);
+            final File af = audioFile(v);
+            if (!vf.exists() && !af.exists()) continue;
+            shown++;
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.HORIZONTAL);
+            card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setBackground(rounded(CARD, BORDER, 1, 22));
+            card.setElevation(dp(6));
+            card.setPadding(dp(12), dp(12), dp(12), dp(12));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(14); card.setLayoutParams(lp);
+            FrameLayout tw = new FrameLayout(this);
+            clipRounded(tw, 14);
+            ImageView thumb = new ImageView(this);
+            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            loadThumb(thumb, v.ytId);
+            tw.addView(thumb, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            LinearLayout.LayoutParams twLp =
+                    new LinearLayout.LayoutParams(dp(116), dp(72));
+            twLp.setMarginEnd(dp(12)); tw.setLayoutParams(twLp);
+            card.addView(tw);
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            texts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            TextView t = tv(v.title, 15.5f, TEXT, true);
+            t.setMaxLines(2); t.setEllipsize(TextUtils.TruncateAt.END);
+            texts.addView(t);
+            String kind = vf.exists()
+                    ? "فيديو · " + fmtSize(vf.length())
+                    : "صوت بس · " + fmtSize(af.length());
+            TextView meta = tv(pl.title + " · " + kind, 13, MUTED, false);
+            meta.setPadding(0, dp(5), 0, dp(9));
+            texts.addView(meta);
+            LinearLayout btnRow = new LinearLayout(this);
+            btnRow.setOrientation(LinearLayout.HORIZONTAL);
+            btnRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            Button play = chipButton("شغّل أوفلاين");
+            play.setBackground(goldGradient(999));
+            play.setTextColor(ON_GOLD);
+            play.setTypeface(Typeface.DEFAULT_BOLD);
+            play.setOnClickListener(view -> {
+                pendingOfflinePath = (vf.exists() ? vf : af).getAbsolutePath();
+                showPlayer(pl, v);
+            });
+            btnRow.addView(play, rowLp(true));
+            Button del = chipButton("احذف");
+            del.setOnClickListener(view -> {
+                new AlertDialog.Builder(this)
+                    .setTitle("تحذف التنزيل ده؟")
+                    .setMessage(v.title)
+                    .setPositiveButton("احذف", (d, w) -> {
+                        if (vf.exists()) vf.delete();
+                        if (af.exists()) af.delete();
+                        Toast.makeText(this, "اتحذف التنزيل",
+                                Toast.LENGTH_SHORT).show();
+                        showDownloads();
+                    }).setNegativeButton("إلغاء", null).show();
+            });
+            btnRow.addView(del, rowLp(false));
+            texts.addView(btnRow);
+            card.addView(texts, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            col.addView(card);
+        }
+        if (shown == 0) {
+            LinearLayout empty = designedCard();
+            empty.addView(cardHeader("download", "لسه مفيش تنزيلات",
+                    "افتح أي فيديو ودوس «نزّل الفيديو» أو «نزّل الصوت» "
+                    + "من أدوات المشاهدة"));
+            col.addView(empty);
+        }
+        TextView ver = tv("مهام يوتيوب · نسخة 7.5", 12, MUTED, false);
+        ver.setGravity(Gravity.CENTER);
+        ver.setPadding(0, dp(6), 0, dp(6));
+        col.addView(ver);
+        setScreen(withBottomNav(scroll(col), 4));
+    }
     JSONArray bookmarksOf(Video v){
         try{ return new JSONArray(prefs.getString("bm_"+v.ytId,"[]")); }
         catch(Exception e){ return new JSONArray(); }
@@ -5232,6 +5617,9 @@ public class MainActivity extends Activity {
                 : "خرجت من وضع التركيز", Toast.LENGTH_SHORT).show();
     }
     void showPlayer(final Playlist p, final Video v) {
+        final String offlinePath = pendingOfflinePath;
+        pendingOfflinePath = null;
+        offlinePlaying = offlinePath != null;
         if (playerActive && currentVideo != null && currentVideo != v) {
             saveCurrentPosition();
         }
@@ -5244,7 +5632,7 @@ public class MainActivity extends Activity {
         stopNativePlayer();
         destroyWebView();
         trackingPlaybackUrl = null; trackingWatchtimeUrl = null;
-        audioOnlyUrl = null; audioOnlyUrlLow = null; hlsAudioUrl = null;
+        audioOnlyUrl = null; audioOnlyUrlLow = null; hlsAudioUrl = null; progressiveUrl = null;
         nativeMp = null; noMusicOn = false;
         availableQualities = new ArrayList<>();
         qualityUrls = new LinkedHashMap<>();
@@ -5664,10 +6052,31 @@ public class MainActivity extends Activity {
         bookmarkBtn = chipButton("علامة مرجعية");
         bookmarkBtn.setOnClickListener(view -> addBookmark(p, v));
         chipRow4.addView(bookmarkBtn, rowLp(false));
+        LinearLayout chipRow5 = new LinearLayout(this);
+        chipRow5.setOrientation(LinearLayout.HORIZONTAL);
+        chipRow5.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        videoDownloadBtn = chipButton(videoDownloadLabel(v));
+        videoDownloadBtn.setOnClickListener(view -> onVideoDownloadTap(p, v));
+        chipRow5.addView(videoDownloadBtn, rowLp(true));
+        autoPipBtn = chipButton("صورة في صورة تلقائي");
+        autoPipBtn.setOnClickListener(view -> {
+            boolean on = !autoPipOn();
+            prefs.edit().putBoolean("auto_pip", on).apply();
+            refreshToggleChips(); updatePipParams();
+            Toast.makeText(this, on
+                    ? "لو خرجت والفيديو شغال هيكمل في نافذة صغيرة"
+                    : "صورة في صورة التلقائية وقفت، الزرار اليدوي لسه شغال",
+                    Toast.LENGTH_LONG).show();
+        });
+        chipRow5.addView(autoPipBtn, rowLp(false));
+        Button downloadsBtn = chipButton("تنزيلاتي");
+        downloadsBtn.setOnClickListener(view -> showDownloads());
+        chipRow5.addView(downloadsBtn, rowLp(false));
         chipRows.addView(chipRow1);
         chipRows.addView(chipRow2);
         chipRows.addView(chipRow3);
         chipRows.addView(chipRow4);
+        chipRows.addView(chipRow5);
         LinearLayout.LayoutParams csLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         chipRows.setLayoutParams(csLp);
@@ -5950,6 +6359,7 @@ public class MainActivity extends Activity {
             }
             playPauseBtn.setText("\u275A\u275A");
             showControls(true);
+            updatePipParams();
             fireTracking(trackingPlaybackUrl, 0);
             scheduleProgressTick(p, v);
           } catch (Exception e) {
@@ -5972,6 +6382,12 @@ public class MainActivity extends Activity {
         });
         videoView.setOnErrorListener((mp, what, extra) -> {
           try {
+            if (offlinePlaying && playerActive && currentVideo == v) {
+                Toast.makeText(this, "الملف المتنزّل ما اشتغلش، "
+                        + "ممكن يكون ناقص، احذفه ونزّله تاني",
+                        Toast.LENGTH_LONG).show();
+                return true;
+            }
             if (playerActive && currentVideo == v) {
                 // Try the next candidate stream (different quality/client)
                 // before giving up to the web player.
@@ -6001,6 +6417,13 @@ public class MainActivity extends Activity {
             return true;
         });
 
+        if (offlinePath != null) {
+            status.setText("بنشتغل من التنزيل، من غير نت");
+            videoView.setVideoPath(offlinePath);
+            videoView.requestFocus();
+            updatePipParams();
+            return;
+        }
         netPool.execute(() -> {
           try {
             final List<String> candidates = extractStreamCandidates(v.ytId);
@@ -6501,6 +6924,28 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
     }
+    boolean autoPipOn() { return prefs.getBoolean("auto_pip", true); }
+    boolean pipSupported() {
+        return Build.VERSION.SDK_INT >= 26
+                && getPackageManager().hasSystemFeature(
+                        PackageManager.FEATURE_PICTURE_IN_PICTURE);
+    }
+    // v7.5: tell the system PiP may auto-enter when Saad leaves
+    // while a video is playing (Android 12+), honoring his toggle.
+    void updatePipParams() {
+        if (!pipSupported()) return;
+        try {
+            PictureInPictureParams.Builder b =
+                    new PictureInPictureParams.Builder()
+                            .setAspectRatio(new Rational(16, 9));
+            if (Build.VERSION.SDK_INT >= 31) {
+                b.setAutoEnterEnabled(autoPipOn() && playerActive
+                        && !userPaused && isCurrentlyPlaying());
+                b.setSeamlessResizeEnabled(true);
+            }
+            setPictureInPictureParams(b.build());
+        } catch (Exception ignored) {}
+    }
     void enterPip() {
         if (android.os.Build.VERSION.SDK_INT < 26
                 || !getPackageManager().hasSystemFeature(
@@ -6524,7 +6969,7 @@ public class MainActivity extends Activity {
                     new PictureInPictureParams.Builder()
                             .setAspectRatio(new Rational(16, 9));
             if (Build.VERSION.SDK_INT >= 31) {
-                b.setAutoEnterEnabled(true);
+                b.setAutoEnterEnabled(autoPipOn());
                 b.setSeamlessResizeEnabled(true);
             }
             enterPictureInPictureMode(b.build());
@@ -6588,7 +7033,7 @@ public class MainActivity extends Activity {
     @Override protected void onUserLeaveHint() {
         super.onUserLeaveHint();
         try {
-            if (playerActive && currentVideo != null && bgPlayOn
+            if (playerActive && currentVideo != null && autoPipOn()
                     && !suppressBgOnce && !userPaused
                     && isCurrentlyPlaying() && !inPip
                     && Build.VERSION.SDK_INT >= 26
@@ -7306,7 +7751,7 @@ public class MainActivity extends Activity {
     }
 
 
-    // ---------- v7.4: chic in-app channel page (approved mockup) ----------
+    // ---------- v7.4 (kept in 7.5): chic in-app channel page (approved mockup) ----------
     void showChannelPage(final Playlist cp, final String cid, final String avatarUrl) {
         screen = 1; currentPlaylist = cp; currentVideo = null;
         LinearLayout col = column();
@@ -7509,7 +7954,7 @@ public class MainActivity extends Activity {
             row.addView(sp);
         }
         col.addView(gridWrap);
-        TextView ver = tv("مهام يوتيوب · نسخة 7.4", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.5", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(8), 0, dp(6));
         col.addView(ver);
@@ -8105,7 +8550,7 @@ public class MainActivity extends Activity {
         CachedStream cached = streamCache.get(videoId);
         if (cached != null && System.currentTimeMillis() - cached.at < 3L * 3600 * 1000
                 && !cached.candidates.isEmpty()) {
-            audioOnlyUrl = cached.audio;
+            audioOnlyUrl = cached.audio; progressiveUrl = cached.progressive;
             audioOnlyUrlLow = cached.audioLow;
             hlsAudioUrl = cached.hlsAudio;
             trackingPlaybackUrl = cached.pb;
@@ -8235,6 +8680,8 @@ public class MainActivity extends Activity {
                                 found.add(qmap.get(h));
                             }
                         }
+                        progressiveUrl = f18 != null ? f18
+                                : (fAny != null ? fAny : f22);
                         if (f18 != null) found.add(f18);
                         if (fAny != null) found.add(fAny);
                         if (f22 != null) found.add(f22);
@@ -8264,7 +8711,7 @@ public class MainActivity extends Activity {
                             CachedStream cs = new CachedStream();
                             cs.candidates = new ArrayList<>(out);
                             cs.qualities = new LinkedHashMap<>(qualityUrls);
-                            cs.audio = audioOnlyUrl;
+                            cs.audio = audioOnlyUrl; cs.progressive = progressiveUrl;
                             cs.audioLow = audioOnlyUrlLow;
                             cs.hlsAudio = hlsAudioUrl;
                             cs.pb = trackingPlaybackUrl;
@@ -9160,7 +9607,7 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         heroTexts.setPadding(dp(14), 0, 0, 0);
         heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
-        heroTexts.addView(tv("مهام يوتيوب · نسخة 7.4", 13, MUTED, false));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 7.5", 13, MUTED, false));
         hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
