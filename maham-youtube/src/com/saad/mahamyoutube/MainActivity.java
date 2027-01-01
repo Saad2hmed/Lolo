@@ -138,16 +138,17 @@ public class MainActivity extends Activity {
             HERO2 = Color.parseColor("#E8C476"); HERO3 = Color.parseColor("#D9A94E");
             NAV_ACTIVE = Color.parseColor("#FBEBC8"); CHIP_BG = Color.parseColor("#FFF1D6");
         } else {
-            BG = Color.parseColor("#1A120B"); CARD = Color.parseColor("#2B1D14");
-            CARD_NEXT = Color.parseColor("#3A2818"); GOLD = Color.parseColor("#D4AF37");
-            TEXT = Color.parseColor("#F5E6C4"); MUTED = Color.parseColor("#CBB79A");
-            BORDER = Color.parseColor("#8C6A3A"); HERO1 = Color.parseColor("#8C6A3A");
-            HERO2 = Color.parseColor("#3A2412"); HERO3 = Color.parseColor("#1C1008");
-            NAV_ACTIVE = Color.parseColor("#3D2812"); CHIP_BG = Color.parseColor("#33200F");
+            // v6.9 softer night: warm cocoa, gentler contrast/glare
+            BG = Color.parseColor("#211711"); CARD = Color.parseColor("#2E2118");
+            CARD_NEXT = Color.parseColor("#382A1E"); GOLD = Color.parseColor("#D9B45C");
+            TEXT = Color.parseColor("#F1E3C8"); MUTED = Color.parseColor("#C4AB8A");
+            BORDER = Color.parseColor("#7A5C3E"); HERO1 = Color.parseColor("#7A5A34");
+            HERO2 = Color.parseColor("#43301E"); HERO3 = Color.parseColor("#261A12");
+            NAV_ACTIVE = Color.parseColor("#453322"); CHIP_BG = Color.parseColor("#382A1E");
         }
         // v6.1 custom accent color
         int accent = prefs.getInt("accent_idx", 0);
-        String[] darkAccents = {"#D4AF37", "#C98A4B", "#2DD4BF", "#C084FC", "#60A5FA", "#F87171"};
+        String[] darkAccents = {"#D9B45C", "#C98A4B", "#2DD4BF", "#C084FC", "#60A5FA", "#F87171"};
         String[] lightAccents = {"#9A6B12", "#8A4B12", "#0F766E", "#7C3AED", "#2563EB", "#DC2626"};
         if (accent >= 0 && accent < darkAccents.length)
             GOLD = Color.parseColor(lightTheme ? lightAccents[accent] : darkAccents[accent]);
@@ -363,6 +364,7 @@ public class MainActivity extends Activity {
             getWindow().getDecorView().setSystemUiVisibility(flags);
         }
         prefs.edit().putLong("last_open_ms", System.currentTimeMillis()).apply();
+        maybeWeeklyBackup();
         scheduleReminder();
         scheduleInactivity();
         rootFrame = new FrameLayout(this);
@@ -550,7 +552,7 @@ public class MainActivity extends Activity {
                 if (elapsed >= 1400) {
                     splashShown = false;
                     splash.animate().alpha(0f).setDuration(260)
-                            .withEndAction(() -> showHome()).start();
+                            .withEndAction(() -> restoreLastScreen()).start();
                 } else {
                     mainHandler.postDelayed(this, 60);
                 }
@@ -560,7 +562,7 @@ public class MainActivity extends Activity {
         splash.setOnClickListener(v -> {
             if (!splashShown) return;
             splashShown = false;
-            showHome();
+            restoreLastScreen();
         });
     }
 
@@ -1451,6 +1453,115 @@ public class MainActivity extends Activity {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,when,pi);
         }catch(Exception ignored){}
     }
+    // v6.9 remember last screen/tab
+    void rememberScreen(String name, int playlistId) {
+        try {
+            prefs.edit().putString("last_screen", name)
+                    .putInt("last_screen_playlist", playlistId).apply();
+        } catch (Exception ignored) {}
+    }
+    void restoreLastScreen() {
+        String last = prefs.getString("last_screen", "home");
+        if ("playlists".equals(last)) { showPlaylists(); return; }
+        if ("stats".equals(last)) { showStats(); return; }
+        if ("settings".equals(last)) { showSettings(); return; }
+        if ("continue".equals(last)) { showContinue(); return; }
+        if ("playlist".equals(last)) {
+            int pid = prefs.getInt("last_screen_playlist", -1);
+            for (Playlist pl : playlists) if (pl.id == pid) {
+                filter = 0; scrollYPlaylist = 0; showPlaylist(pl); return;
+            }
+        }
+        showHome();
+    }
+    // v6.9 automatic weekly local backup (keeps last 4)
+    File weeklyBackupDir() {
+        File dir = new File(getFilesDir(), "backups");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+    File latestWeeklyBackup() {
+        try {
+            File[] files = weeklyBackupDir().listFiles(
+                    (d, name) -> name.startsWith("maham-backup-")
+                            && name.endsWith(".json"));
+            if (files == null || files.length == 0) return null;
+            File latest = files[0];
+            for (File f : files) if (f.lastModified() > latest.lastModified()) latest = f;
+            return latest;
+        } catch (Exception e) { return null; }
+    }
+    String weeklyBackupLabel() {
+        long at = prefs.getLong("last_weekly_backup_ms", 0);
+        File latest = latestWeeklyBackup();
+        if (latest != null && latest.lastModified() > at) at = latest.lastModified();
+        if (at <= 0) return "لسه ما اتعملتش، هتتعمل تلقائيًا";
+        java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat(
+                "d/M/yyyy h:mm a", new Locale("ar", "EG"));
+        return "آخر نسخة تلقائية: " + fmt.format(new java.util.Date(at));
+    }
+    boolean writeWeeklyBackup(boolean force) {
+        try {
+            long now = System.currentTimeMillis();
+            long last = prefs.getLong("last_weekly_backup_ms", 0);
+            if (!force && last > 0 && now - last < 7L * 24 * 3600 * 1000) {
+                return false;
+            }
+            String stamp = new java.text.SimpleDateFormat(
+                    "yyyyMMdd-HHmmss", Locale.US).format(new java.util.Date(now));
+            File out = new File(weeklyBackupDir(),
+                    "maham-backup-" + stamp + ".json");
+            FileOutputStream fos = new FileOutputStream(out);
+            fos.write(exportBackup().getBytes("UTF-8"));
+            fos.close();
+            prefs.edit().putLong("last_weekly_backup_ms", now).apply();
+            // keep last 4 only
+            File[] files = weeklyBackupDir().listFiles(
+                    (d, name) -> name.startsWith("maham-backup-")
+                            && name.endsWith(".json"));
+            if (files != null && files.length > 4) {
+                java.util.Arrays.sort(files, (a, b) ->
+                        Long.compare(a.lastModified(), b.lastModified()));
+                for (int i = 0; i < files.length - 4; i++) files[i].delete();
+            }
+            return true;
+        } catch (Exception e) { return false; }
+    }
+    void maybeWeeklyBackup() {
+        netPool.execute(() -> writeWeeklyBackup(false));
+    }
+    void restoreWeeklyBackup() {
+        File latest = latestWeeklyBackup();
+        if (latest == null) {
+            Toast.makeText(this, "لسه مفيش نسخة تلقائية محفوظة",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("استرجع النسخة التلقائية؟")
+                .setMessage(weeklyBackupLabel()
+                        + "\nعلاماتك ومواضعك وملاحظاتك هيرجعوا زي وقت النسخة.")
+                .setPositiveButton("استرجع", (dlg, which) -> {
+                    try {
+                        FileInputStream in = new FileInputStream(latest);
+                        ByteArrayOutputStream out = new ByteArrayOutputStream();
+                        byte[] buf = new byte[8192]; int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        in.close();
+                        boolean ok = importBackup(out.toString("UTF-8"));
+                        Toast.makeText(this, ok
+                                ? "اترجعت النسخة التلقائية، علاماتك ومواضعك رجعوا"
+                                : "النسخة التلقائية مش سليمة",
+                                Toast.LENGTH_LONG).show();
+                        if (ok) showSettings();
+                    } catch (Exception e) {
+                        Toast.makeText(this, "معرفناش نقرا النسخة التلقائية",
+                                Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("إلغاء", null)
+                .show();
+    }
     String exportBackup(){
         try{
             JSONObject o=new JSONObject(); o.put("app","maham-youtube"); o.put("version",1);
@@ -1628,6 +1739,15 @@ public class MainActivity extends Activity {
         return Math.max(m, 1) + " د";
     }
     int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
+    // v6.9 light haptic on checkmark
+    void checkHaptic(View view) {
+        try {
+            int constant = Build.VERSION.SDK_INT >= 30
+                    ? android.view.HapticFeedbackConstants.CONFIRM
+                    : android.view.HapticFeedbackConstants.KEYBOARD_TAP;
+            view.performHapticFeedback(constant);
+        } catch (Exception ignored) {}
+    }
 
     GradientDrawable rounded(int fill, int strokeColor, int strokeDp, int radiusDp) {
         GradientDrawable g = new GradientDrawable();
@@ -2362,6 +2482,7 @@ public class MainActivity extends Activity {
     }
 
     void showContinue() {
+        rememberScreen("continue", -1);
         screen = 0; currentPlaylist = null; currentVideo = null;
         LinearLayout col = column();
         col.setPadding(dp(18), dp(20), dp(18), dp(28));
@@ -2593,6 +2714,7 @@ public class MainActivity extends Activity {
     }
 
     void showStats() {
+        rememberScreen("stats", -1);
         screen = 0; currentPlaylist = null; currentVideo = null;
         LinearLayout col = column();
         col.setPadding(dp(18), dp(20), dp(18), dp(28));
@@ -2779,6 +2901,7 @@ public class MainActivity extends Activity {
     }
 
     void showSettings() {
+        rememberScreen("settings", -1);
         screen = 0; currentPlaylist = null; currentVideo = null;
         LinearLayout col = column();
         col.setPadding(dp(18), dp(20), dp(18), dp(28));
@@ -3009,6 +3132,20 @@ public class MainActivity extends Activity {
                                 Toast.LENGTH_LONG).show();
                     }
                 }));
+        data.addView(divider());
+        data.addView(settingActionRow("archive","استرجع آخر نسخة تلقائية",
+                weeklyBackupLabel() + " · بتتعمل كل أسبوع لوحدها",
+                v -> restoreWeeklyBackup()));
+        data.addView(divider());
+        data.addView(settingActionRow("check","اعمل نسخة تلقائية دلوقتي",
+                "احفظ نسخة محلية على موبايلك حالًا", v -> {
+                    boolean ok = writeWeeklyBackup(true);
+                    Toast.makeText(this, ok
+                            ? "اتعملت نسخة احتياطية محلية دلوقتي"
+                            : "معرفناش نعمل النسخة دلوقتي",
+                            Toast.LENGTH_LONG).show();
+                    if (ok) showSettings();
+                }));
         col.addView(data);
 
         // v6.7: achievements live only in التقدم (showStats), not duplicated here
@@ -3044,6 +3181,7 @@ public class MainActivity extends Activity {
 
     // ---------- قوائمي: dedicated playlists screen (v6.6) ----------
     void showPlaylists() {
+        rememberScreen("playlists", -1);
         screen = 0; currentPlaylist = null; currentVideo = null;
         LinearLayout col = column();
         col.setPadding(dp(18), dp(20), dp(18), dp(28));
@@ -3164,6 +3302,7 @@ public class MainActivity extends Activity {
         return c;
     }
     void showHome() {
+        rememberScreen("home", -1);
         screen = 0; currentPlaylist = null; currentVideo = null;
         LinearLayout col = column();
         col.setPadding(dp(18), dp(18), dp(18), dp(24));
@@ -3881,6 +4020,7 @@ public class MainActivity extends Activity {
 
     // ---------- playlist ----------
     void showPlaylist(final Playlist p) {
+        rememberScreen("playlist", p.id);
         screen = 1; currentPlaylist = p; currentVideo = null;
         LinearLayout col = column();
 
@@ -4280,8 +4420,7 @@ public class MainActivity extends Activity {
             check.addView(ck, ckLp);
         }
         check.setOnClickListener(view -> {
-            view.performHapticFeedback(
-                    android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+            checkHaptic(view);
             setDone(p, v, !isDone(p, v));
             refresh.run();
         });
@@ -5228,6 +5367,7 @@ public class MainActivity extends Activity {
         doneBtn.setTextSize(17);
         doneBtn.setElevation(dp(4));
         doneBtn.setOnClickListener(view -> {
+            checkHaptic(view);
             setDone(p, v, true);
             Toast.makeText(this, "برافو عليك، اتعلّم عليه إنه خلص", Toast.LENGTH_SHORT).show();
             showPlaylist(p);
@@ -8325,6 +8465,7 @@ public class MainActivity extends Activity {
 
         Button doneBtn = goldButton(isDone(p, v) ? "✓ خلصته قبل كده" : "خلصت الفيديو ده");
         doneBtn.setOnClickListener(view -> {
+            checkHaptic(view);
             setDone(p, v, true);
             Toast.makeText(this, "برافو عليك، اتعلّم عليه إنه خلص", Toast.LENGTH_SHORT).show();
             showPlaylist(p);
