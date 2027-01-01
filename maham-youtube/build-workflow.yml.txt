@@ -1,0 +1,25 @@
+name: Build maham-youtube
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - name: Build unsigned APK
+        working-directory: maham-youtube
+        run: |
+          BT=$ANDROID_HOME/build-tools/34.0.0
+          AJAR=$ANDROID_HOME/platforms/android-34/android.jar
+          mkdir -p app/build/classes app/build/dex app/build/res
+          $BT/aapt2 compile --dir app/res -o app/build/res/res.zip
+          $BT/aapt2 link -o app/build/base.apk -I $AJAR --manifest app/AndroidManifest.xml app/build/res/res.zip --min-sdk-version 24 --target-sdk-version 34
+          javac -encoding UTF-8 -source 8 -target 8 -cp $AJAR -d app/build/classes $(find app/src -name '*.java')
+          $BT/d8 --lib $AJAR --min-api 24 --output app/build/dex $(find app/build/classes -name '*.class')
+          cp app/build/base.apk app/build/unsigned.apk
+          zip -q app/build/unsigned.apk -j app/build/dex/classes.dex
+          (cd app && zip -q build/unsigned.apk assets/data.json)
+          $BT/zipalign -f 4 app/build/unsigned.apk maham-youtube-unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with: {name: maham-youtube-unsigned, path: maham-youtube/maham-youtube-unsigned.apk}
