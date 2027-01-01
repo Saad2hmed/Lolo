@@ -64,6 +64,8 @@ import android.widget.Toast;
 import android.widget.Switch;
 import android.content.res.ColorStateList;
 import android.speech.RecognizerIntent;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.widget.SeekBar;
@@ -324,6 +326,25 @@ public class MainActivity extends Activity {
     Equalizer surroundEq;
     View focusExitView;
     ViewGroup.LayoutParams focusOrigLp;
+    // v8.8: driving mode (big buttons, audio-focused), audio
+    // summary (device TTS), focus-mode polish (vignette + title)
+    boolean drivingOn = false;
+    boolean drivingWasAudioOnly = false;
+    Button drivingBtn;
+    View drivingOverlay;
+    Button drivingPlayBtn;
+    Button drivingSummaryBtn;
+    TextView drivingTimeLabel;
+    ProgressBar drivingProgress;
+    Runnable drivingTick;
+    View focusVignetteView;
+    View focusTitleView;
+    TextToSpeech tts;
+    boolean ttsReady = false;
+    boolean ttsSpeaking = false;
+    boolean ttsWasPlaying = false;
+    String ttsPendingText = null;
+    Button audioSummaryBtn;
     View brightFillView;
     float brightLevel = 0.85f;
     LinearLayout audioBarsBox;
@@ -568,7 +589,7 @@ public class MainActivity extends Activity {
         loading.setGravity(Gravity.CENTER);
         loading.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         col.addView(loading);
-        TextView ver = tv("نسخة 8.7", 13, GOLD, true);
+        TextView ver = tv("نسخة 8.8", 13, GOLD, true);
         ver.setGravity(Gravity.CENTER);
         ver.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         ver.setPadding(0, dp(34), 0, 0);
@@ -1255,7 +1276,7 @@ public class MainActivity extends Activity {
             banner.setLayoutParams(bLp);
             col.addView(banner);
         }
-        TextView ver = centerTv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 8.8", 12, MUTED, false);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 0));
@@ -1478,7 +1499,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(9));
         barLp.topMargin = dp(14); storage.addView(bar, barLp);
         col.addView(storage);
-        TextView ver = centerTv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 8.8", 12, MUTED, false);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 0));
@@ -1784,7 +1805,7 @@ public class MainActivity extends Activity {
             }
         });
         col.addView(start);
-        TextView ver = centerTv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 8.8", 12, MUTED, false);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 0));
@@ -2384,7 +2405,7 @@ public class MainActivity extends Activity {
         saveLp.topMargin = dp(6); saveLp.bottomMargin = dp(12);
         save.setLayoutParams(saveLp);
         col.addView(save);
-        TextView ver = centerTv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 8.8", 12, MUTED, false);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -2624,7 +2645,7 @@ public class MainActivity extends Activity {
         botLp.topMargin = dp(6); botLp.bottomMargin = dp(12);
         bottom.setLayoutParams(botLp);
         col.addView(bottom);
-        TextView ver = centerTv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 8.8", 12, MUTED, false);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -3282,7 +3303,7 @@ public class MainActivity extends Activity {
         addLp.bottomMargin = dp(12); addBtn.setLayoutParams(addLp);
         addBtn.setOnClickListener(v -> showDailyGoalPicker());
         col.addView(addBtn);
-        TextView ver = centerTv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 8.8", 12, MUTED, false);
         ver.setPadding(0, dp(4), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 0));
@@ -3675,7 +3696,7 @@ public class MainActivity extends Activity {
             footTv.setGravity(Gravity.CENTER);
             col.addView(footTv);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.8", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(10), 0, dp(6));
         col.addView(ver);
@@ -4289,7 +4310,7 @@ public class MainActivity extends Activity {
             fLp.setMarginStart(dp(12)); banner.addView(follow, fLp);
             col.addView(banner);
         }
-        TextView ver = centerTv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 8.8", 12, MUTED, false);
         ver.setPadding(0, dp(4), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 3));
@@ -4656,7 +4677,7 @@ public class MainActivity extends Activity {
         addBtn.setLayoutParams(addLp);
         addBtn.setOnClickListener(v -> showDailyGoal());
         col.addView(addBtn);
-        TextView ver = centerTv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
+        TextView ver = centerTv("مهام يوتيوب · نسخة 8.8", 12, MUTED, false);
         ver.setPadding(0, dp(4), 0, dp(6));
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 3));
@@ -5261,6 +5282,11 @@ public class MainActivity extends Activity {
         return s;
     }
     void setScreen(View v) {
+        drivingOn = false;
+        if (drivingTick != null) {
+            mainHandler.removeCallbacks(drivingTick); drivingTick = null;
+        }
+        stopAudioSummary(false);
         saveCurrentPosition();
         // v6.9 mini player: leaving the player while playing hands
         // actual playback to PlaybackService and shows the mini bar.
@@ -6671,7 +6697,7 @@ public class MainActivity extends Activity {
         discover.setOnClickListener(v -> showPlaylists());
         banner.addView(discover);
         col.addView(banner);
-        TextView ver = tv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.8", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -7471,7 +7497,7 @@ public class MainActivity extends Activity {
         col.addView(summary);
         col.addView(challengeCard());
         col.addView(monthlyReportCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.8", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 3));
     }
@@ -8110,7 +8136,7 @@ public class MainActivity extends Activity {
         footName.setIncludeFontPadding(false);
         footName.setPadding(0, dp(7), 0, dp(3));
         col.addView(footName);
-        TextView footVer = tv("الإصدار 8.7", 11.5f, MUTED, false);
+        TextView footVer = tv("الإصدار 8.8", 11.5f, MUTED, false);
         footVer.setGravity(Gravity.CENTER);
         footVer.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         footVer.setIncludeFontPadding(false);
@@ -8467,7 +8493,7 @@ public class MainActivity extends Activity {
         reorderCta.setOnClickListener(v -> showReorderPlaylists());
         col.addView(reorderCta);
         col.addView(nearlyFinishedCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.8", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
@@ -9540,7 +9566,7 @@ public class MainActivity extends Activity {
         }
         col.addView(quick);
 
-        TextView verHome = tv("نسخة 8.7", 12, MUTED, false);
+        TextView verHome = tv("نسخة 8.8", 12, MUTED, false);
         verHome.setGravity(Gravity.CENTER);
         verHome.setPadding(0, dp(6), 0, dp(6));
         col.addView(verHome);
@@ -9986,7 +10012,7 @@ public class MainActivity extends Activity {
         };
         refresh[0].run();
 
-        TextView verPl = tv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
+        TextView verPl = tv("مهام يوتيوب · نسخة 8.8", 12, MUTED, false);
         verPl.setGravity(Gravity.CENTER);
         verPl.setPadding(0, dp(6), 0, dp(6));
         body.addView(verPl);
@@ -10264,6 +10290,15 @@ public class MainActivity extends Activity {
         if (focusBtn != null) {
             focusBtn.setText(focusOn ? "\u2713 وضع التركيز" : "وضع التركيز");
             styleChip(focusBtn, focusOn);
+        }
+        if (drivingBtn != null) {
+            drivingBtn.setText(drivingOn ? "\u2713 وضع القيادة" : "وضع القيادة");
+            styleChip(drivingBtn, drivingOn);
+        }
+        if (audioSummaryBtn != null) {
+            audioSummaryBtn.setText(ttsSpeaking
+                    ? "\u23F9  وقف الملخص الصوتي" : "\uD83D\uDD0A  اسمع الملخص صوتيًا");
+            styleChip(audioSummaryBtn, ttsSpeaking);
         }
     }
     Button overlayIcon(String glyph, float sizeSp) {
@@ -10813,7 +10848,7 @@ public class MainActivity extends Activity {
         banner.addView(bnBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(46)));
         col.addView(banner);
-        TextView ver = tv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.8", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
@@ -10972,8 +11007,29 @@ public class MainActivity extends Activity {
             playerContentScroll.setVisibility(focusOn ? View.GONE : View.VISIBLE);
         if (playerTopBar != null)
             playerTopBar.setVisibility(focusOn ? View.GONE : View.VISIBLE);
-        if (focusExitView != null)
+        if (focusExitView != null) {
             focusExitView.setVisibility(focusOn ? View.VISIBLE : View.GONE);
+            if (focusOn) {
+                focusExitView.setAlpha(0f);
+                focusExitView.animate().alpha(1f).setDuration(260).start();
+            }
+        }
+        if (focusVignetteView != null)
+            focusVignetteView.setVisibility(focusOn ? View.VISIBLE : View.GONE);
+        if (focusTitleView != null) {
+            focusTitleView.setVisibility(focusOn ? View.VISIBLE : View.GONE);
+            if (focusOn) {
+                focusTitleView.setAlpha(0f);
+                focusTitleView.animate().alpha(1f).setDuration(320).start();
+                // title settles to a whisper so the picture owns
+                // the screen, exit chip stays fully visible
+                mainHandler.postDelayed(() -> {
+                    if (focusOn && focusTitleView != null)
+                        focusTitleView.animate().alpha(0.35f)
+                                .setDuration(600).start();
+                }, 3000);
+            }
+        }
         if (focusBtn != null) {
             focusBtn.setText(focusOn ? "✓ وضع التركيز" : "وضع التركيز");
             styleChip(focusBtn, focusOn);
@@ -11091,6 +11147,369 @@ public class MainActivity extends Activity {
                     Toast.LENGTH_LONG).show();
         }
     }
+    // ---------- v8.8: driving mode + audio summary ----------
+    // Driving: full-screen, audio-focused, huge touch targets so
+    // Saad never has to look for a small button. Same player and
+    // exact position underneath; entering switches the picture to
+    // the audio-only panel, leaving restores how it was.
+    Button drivingBigButton(String text, boolean gold, float size) {
+        Button b = new Button(this);
+        b.setText(text); b.setTextSize(size); b.setAllCaps(false);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextColor(gold ? ON_GOLD : GOLD);
+        b.setBackground(gold ? goldGradient(28)
+                : rounded(CARD, BORDER, 1, 28));
+        b.setStateListAnimator(null);
+        b.setElevation(dp(4));
+        b.setPadding(dp(6), 0, dp(6), 0);
+        return b;
+    }
+    void buildDrivingOverlay(final Playlist p, final Video v) {
+        LinearLayout ov = new LinearLayout(this);
+        ov.setOrientation(LinearLayout.VERTICAL);
+        ov.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        GradientDrawable bgGrad = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{HERO2, BG, Color.parseColor("#0D0805")});
+        ov.setBackground(bgGrad);
+        ov.setPadding(dp(22), dp(20), dp(22), dp(24));
+        ov.setClickable(true);
+        ov.setElevation(dp(20));
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView chip = tv("🚗  وضع القيادة", 16, ON_GOLD, true);
+        chip.setGravity(Gravity.CENTER);
+        chip.setBackground(goldGradient(999));
+        chip.setPadding(dp(18), dp(8), dp(18), dp(8));
+        top.addView(chip, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        top.addView(new View(this), new LinearLayout.LayoutParams(
+                0, dp(1), 1f));
+        Button exit = drivingBigButton("✕  خروج", false, 17);
+        exit.setOnClickListener(view -> toggleDriving(p, v));
+        top.addView(exit, new LinearLayout.LayoutParams(dp(128), dp(60)));
+        ov.addView(top);
+        TextView title = tv(v.title, 27, TEXT, true);
+        title.setMaxLines(3);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setPadding(0, dp(26), 0, dp(6));
+        ov.addView(title);
+        TextView sub = tv(p.title + " · فيديو " + v.position
+                + " من " + p.videos.size()
+                + (channelName.isEmpty() ? "" : " · " + channelName),
+                16, MUTED, false);
+        sub.setMaxLines(1);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
+        ov.addView(sub);
+        ov.addView(new View(this), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        drivingTimeLabel = centerTv("0:00 / " + fmtDur(v.durationSecs),
+                19, GOLD, true);
+        ov.addView(drivingTimeLabel);
+        drivingProgress = new ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        drivingProgress.setMax(1000);
+        try {
+            drivingProgress.getProgressDrawable().setTint(GOLD);
+        } catch (Exception ignored) {}
+        LinearLayout.LayoutParams prLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
+        prLp.topMargin = dp(10); prLp.bottomMargin = dp(22);
+        drivingProgress.setLayoutParams(prLp);
+        ov.addView(drivingProgress);
+        LinearLayout transport = new LinearLayout(this);
+        transport.setOrientation(LinearLayout.HORIZONTAL);
+        transport.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        transport.setGravity(Gravity.CENTER_VERTICAL);
+        Button prev = drivingBigButton("⏮\nالسابق", false, 16);
+        prev.setOnClickListener(view -> { checkHaptic(view); stepVideo(p, v, -1); });
+        transport.addView(prev, new LinearLayout.LayoutParams(0, dp(96), 1f));
+        Button back30 = drivingBigButton("↺\n30", false, 20);
+        back30.setOnClickListener(view -> { checkHaptic(view); seekBy(-30000); });
+        LinearLayout.LayoutParams b30Lp = new LinearLayout.LayoutParams(0, dp(96), 1f);
+        b30Lp.setMarginStart(dp(10));
+        transport.addView(back30, b30Lp);
+        drivingPlayBtn = drivingBigButton("▶", true, 44);
+        drivingPlayBtn.setContentDescription("تشغيل أو إيقاف");
+        drivingPlayBtn.setOnClickListener(view -> {
+            checkHaptic(view); togglePlayPause(); updateDrivingUi();
+        });
+        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(0, dp(132), 1.35f);
+        playLp.setMarginStart(dp(10));
+        transport.addView(drivingPlayBtn, playLp);
+        Button fwd30 = drivingBigButton("↻\n30", false, 20);
+        fwd30.setOnClickListener(view -> { checkHaptic(view); seekBy(30000); });
+        LinearLayout.LayoutParams f30Lp = new LinearLayout.LayoutParams(0, dp(96), 1f);
+        f30Lp.setMarginStart(dp(10));
+        transport.addView(fwd30, f30Lp);
+        Button next = drivingBigButton("⏭\nالتالي", false, 16);
+        next.setOnClickListener(view -> { checkHaptic(view); stepVideo(p, v, 1); });
+        LinearLayout.LayoutParams nxLp = new LinearLayout.LayoutParams(0, dp(96), 1f);
+        nxLp.setMarginStart(dp(10));
+        transport.addView(next, nxLp);
+        ov.addView(transport);
+        LinearLayout second = new LinearLayout(this);
+        second.setOrientation(LinearLayout.HORIZONTAL);
+        second.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout.LayoutParams secLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(84));
+        secLp.topMargin = dp(16);
+        second.setLayoutParams(secLp);
+        Button done = drivingBigButton("✓  خلصت الفيديو", false, 19);
+        done.setOnClickListener(view -> {
+            checkHaptic(view);
+            setDone(p, v, true);
+            Toast.makeText(this, "برافو عليك، اتعلّم عليه إنه خلص",
+                    Toast.LENGTH_SHORT).show();
+            int idx = p.videos.indexOf(v);
+            if (idx >= 0 && idx + 1 < p.videos.size())
+                showPlayer(p, p.videos.get(idx + 1));
+            else { drivingOn = false; showPlaylist(p); }
+        });
+        second.addView(done, new LinearLayout.LayoutParams(0, dp(84), 1f));
+        drivingSummaryBtn = drivingBigButton("🔊  ملخص صوتي", false, 19);
+        drivingSummaryBtn.setOnClickListener(view -> {
+            checkHaptic(view); toggleAudioSummary(v); updateDrivingUi();
+        });
+        LinearLayout.LayoutParams dsLp = new LinearLayout.LayoutParams(0, dp(84), 1f);
+        dsLp.setMarginStart(dp(12));
+        second.addView(drivingSummaryBtn, dsLp);
+        ov.addView(second);
+        TextView hint = centerTv("ركّز في الطريق يا بطل، الزراير كبيرة والصوت شغال",
+                13.5f, MUTED, false);
+        hint.setPadding(0, dp(18), 0, 0);
+        ov.addView(hint);
+        ov.setVisibility(drivingOn ? View.VISIBLE : View.GONE);
+        drivingOverlay = ov;
+        rootFrame.addView(ov, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        if (drivingOn) startDrivingTick();
+        updateDrivingUi();
+    }
+    void updateDrivingUi() {
+        try {
+            if (drivingPlayBtn != null)
+                drivingPlayBtn.setText(isCurrentlyPlaying() ? "❚❚" : "▶");
+            if (drivingSummaryBtn != null)
+                drivingSummaryBtn.setText(ttsSpeaking
+                        ? "⏹  وقف الملخص" : "🔊  ملخص صوتي");
+            int pos = currentPosMs(), dur = currentDurMs();
+            if (drivingTimeLabel != null)
+                drivingTimeLabel.setText(fmtDur(pos / 1000) + " / "
+                        + fmtDur(dur > 0 ? dur / 1000
+                                : (currentVideo == null ? 0
+                                        : currentVideo.durationSecs)));
+            if (drivingProgress != null)
+                drivingProgress.setProgress(dur > 0
+                        ? (int) Math.min(1000, pos * 1000L / dur) : 0);
+        } catch (Exception ignored) {}
+    }
+    void startDrivingTick() {
+        if (drivingTick != null) mainHandler.removeCallbacks(drivingTick);
+        drivingTick = new Runnable() {
+            @Override public void run() {
+                if (!drivingOn) return;
+                updateDrivingUi();
+                mainHandler.postDelayed(this, 500);
+            }
+        };
+        mainHandler.post(drivingTick);
+    }
+    void toggleDriving(final Playlist p, final Video v) {
+        drivingOn = !drivingOn;
+        if (drivingOn) {
+            drivingWasAudioOnly = audioOnlyOn;
+            if (!audioOnlyOn) {
+                // audio-focused: hide the picture, same player,
+                // same exact position, no reload
+                audioOnlyOn = true;
+                if (audioPanel != null)
+                    audioPanel.setVisibility(View.VISIBLE);
+                startAudioBars();
+            }
+            if (drivingOverlay != null) {
+                drivingOverlay.setVisibility(View.VISIBLE);
+                drivingOverlay.setAlpha(0f);
+                drivingOverlay.animate().alpha(1f).setDuration(220).start();
+            }
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            startDrivingTick();
+            Toast.makeText(this, "وضع القيادة شغال، زراير كبيرة والصوت بس",
+                    Toast.LENGTH_SHORT).show();
+        } else {
+            if (drivingTick != null) {
+                mainHandler.removeCallbacks(drivingTick); drivingTick = null;
+            }
+            if (drivingOverlay != null)
+                drivingOverlay.setVisibility(View.GONE);
+            if (!drivingWasAudioOnly && audioOnlyOn) {
+                audioOnlyOn = false;
+                if (audioPanel != null)
+                    audioPanel.setVisibility(View.GONE);
+                if (audioBarsTick != null) {
+                    mainHandler.removeCallbacks(audioBarsTick);
+                    audioBarsTick = null;
+                }
+            }
+            Toast.makeText(this, "خرجت من وضع القيادة",
+                    Toast.LENGTH_SHORT).show();
+        }
+        refreshToggleChips();
+        updateDrivingUi();
+    }
+    // Audio summary: reads the same in-app extractive summary
+    // aloud with the phone's own text-to-speech. Honest limits:
+    // it needs an Arabic voice on the phone, and a video with no
+    // captions has no summary to read.
+    void toggleAudioSummary(final Video v) {
+        if (ttsSpeaking) { stopAudioSummary(true); return; }
+        String cached = prefs.getString("summary_" + v.ytId, "");
+        if (!cached.trim().isEmpty()) { speakSummary(v, cached); return; }
+        Toast.makeText(this, "بنجهز الملخص الأول وبعدين نقراه لك...",
+                Toast.LENGTH_SHORT).show();
+        netPool.execute(() -> {
+            String summary = null;
+            try { summary = fetchCaptionSummary(v.ytId, v.title); }
+            catch (Exception ignored) {}
+            final String result = summary;
+            mainHandler.post(() -> {
+                if (currentVideo != v) return;
+                if (result != null && !result.trim().isEmpty()) {
+                    prefs.edit().putString("summary_" + v.ytId, result).apply();
+                    speakSummary(v, result);
+                } else {
+                    new AlertDialog.Builder(this)
+                            .setTitle("الملخص الصوتي")
+                            .setMessage("الفيديو ده مالوش ترجمة متاحة أقدر "
+                                    + "ألخص منها جوّه التطبيق، فمفيش ملخص "
+                                    + "يتقري صوتيًا. جرّب «تلخيص الفيديو» "
+                                    + "أو اكتب ملاحظتك تحت الفيديو.")
+                            .setPositiveButton("تمام", null)
+                            .show();
+                }
+            });
+        });
+    }
+    String cleanForSpeech(String text) {
+        if (text == null) return "";
+        return text.replaceAll("[#*_`>•·\\[\\](){}|\\\\]", " ")
+                .replaceAll("\\s+", " ").trim();
+    }
+    void speakSummary(final Video v, String summary) {
+        final String text = cleanForSpeech("ملخص فيديو " + v.title
+                + ". " + summary);
+        if (text.isEmpty()) return;
+        if (tts != null && ttsReady) { startSpeaking(text); return; }
+        ttsPendingText = text;
+        Toast.makeText(this, "بنجهز الصوت...", Toast.LENGTH_SHORT).show();
+        try {
+            if (tts != null) { tts.shutdown(); tts = null; }
+            tts = new TextToSpeech(this, status -> {
+                if (status != TextToSpeech.SUCCESS) {
+                    ttsReady = false; ttsPendingText = null;
+                    mainHandler.post(() -> ttsUnavailable());
+                    return;
+                }
+                int res = tts.setLanguage(new Locale("ar", "EG"));
+                if (res == TextToSpeech.LANG_MISSING_DATA
+                        || res == TextToSpeech.LANG_NOT_SUPPORTED)
+                    res = tts.setLanguage(new Locale("ar"));
+                if (res == TextToSpeech.LANG_MISSING_DATA
+                        || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    ttsReady = false; ttsPendingText = null;
+                    mainHandler.post(() -> ttsUnavailable());
+                    return;
+                }
+                ttsReady = true;
+                try { tts.setSpeechRate(0.95f); } catch (Exception ignored) {}
+                tts.setOnUtteranceProgressListener(
+                        new UtteranceProgressListener() {
+                    @Override public void onStart(String id) {}
+                    @Override public void onDone(String id) {
+                        if (id != null && id.startsWith("summary_last"))
+                            mainHandler.post(() -> finishSpeaking());
+                    }
+                    @Override public void onError(String id) {
+                        mainHandler.post(() -> finishSpeaking());
+                    }
+                });
+                String pending = ttsPendingText;
+                ttsPendingText = null;
+                if (pending != null)
+                    mainHandler.post(() -> startSpeaking(pending));
+            });
+        } catch (Exception e) {
+            ttsReady = false; ttsPendingText = null;
+            ttsUnavailable();
+        }
+    }
+    void ttsUnavailable() {
+        new AlertDialog.Builder(this)
+                .setTitle("الملخص الصوتي")
+                .setMessage("الصوت العربي مش متاح على موبايلك دلوقتي، "
+                        + "فمش هنقدر نقرا الملخص. تقدر تنزّل صوت عربي "
+                        + "من إعدادات تحويل النص إلى كلام في الموبايل، "
+                        + "والملخص المكتوب موجود في «تلخيص الفيديو».")
+                .setPositiveButton("تمام", null)
+                .setNeutralButton("إعدادات الصوت", (d, w) -> {
+                    try {
+                        startActivity(new Intent(
+                                "com.android.settings.TTS_SETTINGS"));
+                    } catch (Exception e) {
+                        Toast.makeText(this,
+                                "افتح إعدادات الموبايل وابحث عن تحويل النص إلى كلام",
+                                Toast.LENGTH_LONG).show();
+                    }
+                })
+                .show();
+    }
+    void startSpeaking(String text) {
+        if (tts == null || !ttsReady) return;
+        // pause the video while the summary is read, resume after
+        ttsWasPlaying = isCurrentlyPlaying() && !userPaused;
+        if (ttsWasPlaying) togglePlayPause();
+        ttsSpeaking = true;
+        refreshToggleChips(); updateDrivingUi();
+        // chunk on sentence ends, well under the TTS length limit
+        java.util.List<String> chunks = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        for (String part : text.split("(?<=[.!؟?])\\s+")) {
+            if (cur.length() + part.length() > 900 && cur.length() > 0) {
+                chunks.add(cur.toString()); cur = new StringBuilder();
+            }
+            if (cur.length() > 0) cur.append(' ');
+            cur.append(part);
+        }
+        if (cur.length() > 0) chunks.add(cur.toString());
+        if (chunks.isEmpty()) { finishSpeaking(); return; }
+        for (int i = 0; i < chunks.size(); i++) {
+            String id = (i == chunks.size() - 1 ? "summary_last_" : "summary_") + i;
+            int mode = i == 0 ? TextToSpeech.QUEUE_FLUSH
+                    : TextToSpeech.QUEUE_ADD;
+            tts.speak(chunks.get(i), mode, null, id);
+        }
+        Toast.makeText(this, "بنقرا لك الملخص، دوس تاني عشان توقفه",
+                Toast.LENGTH_SHORT).show();
+    }
+    void finishSpeaking() {
+        boolean resume = ttsSpeaking && ttsWasPlaying;
+        ttsSpeaking = false; ttsWasPlaying = false;
+        refreshToggleChips(); updateDrivingUi();
+        if (resume && playerActive && !isCurrentlyPlaying())
+            togglePlayPause();
+    }
+    void stopAudioSummary(boolean resume) {
+        if (!ttsSpeaking && ttsPendingText == null) return;
+        ttsPendingText = null;
+        try { if (tts != null) tts.stop(); } catch (Exception ignored) {}
+        if (resume) finishSpeaking();
+        else { ttsSpeaking = false; ttsWasPlaying = false;
+            refreshToggleChips(); updateDrivingUi(); }
+    }
     void showPlayer(final Playlist p, final Video v) {
         final String offlinePath = pendingOfflinePath;
         pendingOfflinePath = null;
@@ -11100,6 +11519,10 @@ public class MainActivity extends Activity {
         }
         screen = 2; currentPlaylist = p; currentVideo = v;
         focusOn = false; focusExitView = null; focusOrigLp = null;
+        focusVignetteView = null; focusTitleView = null;
+        drivingOverlay = null; drivingPlayBtn = null;
+        drivingSummaryBtn = null; drivingTimeLabel = null;
+        drivingProgress = null;
         surroundOn = prefs.getBoolean("surround_on", false);
         releaseSurroundFx();
         prefs.edit().putLong("lastwatched_" + p.id, System.currentTimeMillis())
@@ -11634,12 +12057,44 @@ public class MainActivity extends Activity {
         nightDim.setClickable(false);
         videoBox.addView(nightDim, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // v8.8 focus polish: soft vignette + quiet title chip,
+        // both only visible in focus mode, never block touches
+        View focusVignette = new View(this);
+        GradientDrawable vig = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.argb(120, 0, 0, 0),
+                        Color.argb(0, 0, 0, 0),
+                        Color.argb(0, 0, 0, 0),
+                        Color.argb(150, 0, 0, 0)});
+        focusVignette.setBackground(vig);
+        focusVignette.setClickable(false);
+        focusVignette.setVisibility(View.GONE);
+        focusVignetteView = focusVignette;
+        videoBox.addView(focusVignette, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        TextView focusTitle = tv(v.title, 13, Color.WHITE, true);
+        focusTitle.setGravity(Gravity.CENTER);
+        focusTitle.setMaxLines(1);
+        focusTitle.setEllipsize(TextUtils.TruncateAt.END);
+        focusTitle.setBackground(rounded(Color.argb(130, 20, 11, 6),
+                Color.argb(140, 227, 185, 78), 1, 999));
+        focusTitle.setPadding(dp(16), dp(6), dp(16), dp(6));
+        focusTitle.setClickable(false);
+        focusTitle.setVisibility(View.GONE);
+        focusTitleView = focusTitle;
+        FrameLayout.LayoutParams ftLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        ftLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        ftLp.setMargins(dp(20), 0, dp(20), dp(14));
+        videoBox.addView(focusTitle, ftLp);
         // v8.7 focus exit chip (only visible in focus mode)
-        TextView focusExit = tv("✕  خروج من التركيز", 13, GOLD, true);
+        TextView focusExit = tv("✕  خروج من التركيز", 14, GOLD, true);
         focusExit.setGravity(Gravity.CENTER);
         focusExit.setBackground(rounded(Color.argb(150, 20, 11, 6),
                 Color.argb(180, 227, 185, 78), 1, 999));
-        focusExit.setPadding(dp(14), dp(7), dp(14), dp(7));
+        focusExit.setPadding(dp(18), dp(10), dp(18), dp(10));
         focusExit.setElevation(dp(9));
         focusExit.setClickable(true); focusExit.setForeground(ripple());
         focusExit.setContentDescription("خروج من وضع التركيز");
@@ -11924,6 +12379,9 @@ public class MainActivity extends Activity {
         focusBtn = chipButton("وضع التركيز");
         focusBtn.setOnClickListener(view -> toggleFocus());
         chipRow3.addView(focusBtn, rowLp(false));
+        drivingBtn = chipButton("وضع القيادة");
+        drivingBtn.setOnClickListener(view -> toggleDriving(p, v));
+        chipRow3.addView(drivingBtn, rowLp(false));
         LinearLayout chipRow4 = new LinearLayout(this);
         chipRow4.setOrientation(LinearLayout.HORIZONTAL);
         chipRow4.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -12059,6 +12517,14 @@ public class MainActivity extends Activity {
         aboutTv.setPadding(0, 0, 0, dp(12));
         tabBodies[0].addView(aboutTv);
         tabBodies[0].addView(secondary);
+        audioSummaryBtn = chipButton("\uD83D\uDD0A  اسمع الملخص صوتيًا");
+        audioSummaryBtn.setTextSize(15);
+        LinearLayout.LayoutParams asLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
+        asLp.bottomMargin = dp(14);
+        audioSummaryBtn.setLayoutParams(asLp);
+        audioSummaryBtn.setOnClickListener(view -> toggleAudioSummary(v));
+        tabBodies[0].addView(audioSummaryBtn);
         content.addView(tabBodies[0]);
 
         downloadBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -12236,6 +12702,7 @@ public class MainActivity extends Activity {
         rootFrame.removeAllViews();
         rootFrame.addView(col, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        buildDrivingOverlay(p, v);
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         playerActive = true;
@@ -14238,7 +14705,7 @@ public class MainActivity extends Activity {
             row.addView(sp);
         }
         col.addView(gridWrap);
-        TextView ver = tv("مهام يوتيوب · نسخة 8.7", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 8.8", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(8), 0, dp(6));
         col.addView(ver);
@@ -14430,6 +14897,7 @@ public class MainActivity extends Activity {
 
     void stopNativePlayer() { stopNativePlayer(false); }
     void stopNativePlayer(boolean preserveMiniService) {
+        stopAudioSummary(false);
         playerActive = false;
         stopAudioPlayer();
         audioOnlyOn = false;
@@ -15329,6 +15797,8 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("تلخيص الفيديو")
                 .setView(sv)
+                .setNeutralButton(ttsSpeaking ? "وقف الصوت" : "اسمعه صوتيًا",
+                        (d, w) -> toggleAudioSummary(v))
                 .setPositiveButton("قفل", null)
                 .show();
     }
@@ -15926,7 +16396,7 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         heroTexts.setPadding(dp(14), 0, 0, 0);
         heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
-        heroTexts.addView(tv("مهام يوتيوب · نسخة 8.7", 13, MUTED, false));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 8.8", 13, MUTED, false));
         hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -16042,6 +16512,10 @@ public class MainActivity extends Activity {
             }
             showHome(); return;
         }
+        if (drivingOn && currentPlaylist != null && currentVideo != null) {
+            toggleDriving(currentPlaylist, currentVideo); return;
+        }
+        if (focusOn) { toggleFocus(); return; }
         if (isFullscreen) { toggleFullscreen(); return; }
         if (screen == 2 && currentPlaylist != null) { showPlaylist(currentPlaylist); return; }
         if (screen == 1) { scrollYPlaylist = 0; showHome(); return; }
@@ -16172,6 +16646,11 @@ public class MainActivity extends Activity {
         wasPlayingBeforePause = false;
     }
     @Override protected void onDestroy() {
+        if (drivingTick != null) mainHandler.removeCallbacks(drivingTick);
+        stopAudioSummary(false);
+        try { if (tts != null) { tts.stop(); tts.shutdown(); } }
+        catch (Exception ignored) {}
+        tts = null; ttsReady = false;
         saveCurrentPosition();
         stopNativePlayer();
         destroyWebView();
