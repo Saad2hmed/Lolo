@@ -1,0 +1,1433 @@
+     // Never start before the ready latch: the video
+                    // must be muted first (v3.0 single-source rule).
+                    else if (readySignalled) track.play();
+                }
+            } catch (Exception ignored) {}
+        }
+        void stop() {
+            stopped = true;
+            readyLatch.countDown();
+            // Synchronous silence: pause+flush+stop+release now, so
+            // buffered PCM cannot overlap the next source.
+            try {
+                if (track != null) {
+                    track.pause(); track.flush(); track.stop();
+                    track.release(); track = null;
+                }
+            } catch (Exception ignored) {}
+            if (thread != null) thread.interrupt();
+        }
+        void start() {
+            thread = new Thread(this::run, "vocal-filter");
+            thread.setDaemon(true);
+            thread.start();
+        }
+        void run() {
+            MediaExtractor extractor = new MediaExtractor();
+            MediaCodec codec = null;
+            boolean failed = false;
+            try {
+                // googlevideo can reject header-less extractor requests;
+                // present the same UA family that obtained the stream.
+                java.util.Map<String, String> headers = new java.util.HashMap<>();
+                headers.put("User-Agent",
+                    "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)");
+                headers.put("Referer", "https://www.youtube.com/");
+                extractor.setDataSource(url, headers);
+                int audioTrack = -1;
+                MediaFormat format = null;
+                for (int i = 0; i < extractor.getTrackCount(); i++) {
+                    MediaFormat f = extractor.getTrackFormat(i);
+                    String mime = f.getString(MediaFormat.KEY_MIME);
+                    if (mime != null && mime.startsWith("audio/")) {
+                        audioTrack = i; format = f; break;
+                    }
+                }
+                if (audioTrack < 0 || format == null) { failed = true; return; }
+                extractor.selectTrack(audioTrack);
+                if (startMs > 0) {
+                    extractor.seekTo(startMs * 1000L,
+                            MediaExtractor.SEEK_TO_CLOSEST_SYNC);
+                }
+                int sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                int channels = format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)
+                        ? format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : 2;
+                String mime = format.getString(MediaFormat.KEY_MIME);
+                codec = MediaCodec.createDecoderByType(mime);
+                codec.configure(format, null, null, 0);
+                codec.start();
+                int channelMask = channels >= 2
+                        ? AudioFormat.CHANNEL_OUT_STEREO
+                        : AudioFormat.CHANNEL_OUT_MONO;
+                int minBuf = AudioTrack.getMinBufferSize(sampleRate, channelMask,
+                        AudioFormat.ENCODING_PCM_16BIT);
+                track = new AudioTrack.Builder()
+                        .setAudioAttributes(new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build())
+                        .setAudioFormat(new AudioFormat.Builder()
+                                .setSampleRate(sampleRate)
+                                .setChannelMask(channelMask)
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .build())
+                        .setBufferSizeInBytes(Math.max(minBuf, sampleRate))
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                        .build();
+                if (stopped) return;
+                // Wait until main thread muted the video (or timeout)
+                // before any processed PCM becomes audible.
+                if (onReady != null) {
+                    onReady.run();
+                    readyLatch.await(2, java.util.concurrent.TimeUnit.SECONDS);
+                }
+                readySignalled = true;
+                if (stopped) return;
+                if (!paused && track != null) track.play();
+                MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+                boolean inputDone = false;
+                while (!stopped) {
+                    if (paused) { Thread.sleep(80); continue; }
+                    if (!inputDone) {
+                        int inIdx = codec.dequeueInputBuffer(10000);
+                        if (inIdx >= 0) {
+                            ByteBuffer inBuf = codec.getInputBuffer(inIdx);
+                            int size = extractor.readSampleData(inBuf, 0);
+                            if (size < 0) {
+                                codec.queueInputBuffer(inIdx, 0, 0, 0,
+                                        MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                                inputDone = true;
+                            } else {
+                                codec.queueInputBuffer(inIdx, 0, size,
+                                        extractor.getSampleTime(), 0);
+                                extractor.advance();
+                            }
+                        }
+                    }
+                    int outIdx = codec.dequeueOutputBuffer(info, 10000);
+                    if (outIdx >= 0) {
+                        ByteBuffer outBuf = codec.getOutputBuffer(outIdx);
+                        byte[] pcm = new byte[info.size];
+                        outBuf.position(info.offset);
+                        outBuf.get(pcm, 0, info.size);
+                        if (channels >= 2) processMidSide(pcm);
+                        if (!stopped && !paused && track != null) {
+                            int written = track.write(pcm, 0, pcm.length);
+                            if (written > 0) {
+                                // Confirm non-silent PCM actually played.
+                                for (int i = 1; i < pcm.length; i += 2) {
+                                    if (pcm[i] != 0) { audible = true; break; }
+                                }
+                            }
+                        }
+                        codec.releaseOutputBuffer(outIdx, false);
+                        if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;
+                    } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        // Keep initial AudioTrack config; AAC output format
+                        // matches the track format in practice.
+                    }
+                }
+            } catch (Exception e) {
+                if (!stopped) failed = true;
+            } finally {
+                try { if (codec != null) { codec.stop(); codec.release(); } }
+                catch (Exception ignored) {}
+                try { extractor.release(); } catch (Exception ignored) {}
+                try { if (track != null) { track.stop(); track.release(); } }
+                catch (Exception ignored) {}
+                track = null;
+                if (failed && !stopped && onError != null) onError.run();
+            }
+        }
+        // Keep centre (voice), attenuate stereo side (music) to 12%.
+        static void processMidSide(byte[] pcm) {
+            for (int i = 0; i + 3 < pcm.length; i += 4) {
+                int l = (short) ((pcm[i] & 0xff) | (pcm[i + 1] << 8));
+                int r = (short) ((pcm[i + 2] & 0xff) | (pcm[i + 3] << 8));
+                int mid = (l + r) / 2;
+                int side = (l - r) / 2;
+                int nl = clamp(mid + (int) (side * 0.12));
+                int nr = clamp(mid - (int) (side * 0.12));
+                pcm[i] = (byte) (nl & 0xff);
+                pcm[i + 1] = (byte) ((nl >> 8) & 0xff);
+                pcm[i + 2] = (byte) (nr & 0xff);
+                pcm[i + 3] = (byte) ((nr >> 8) & 0xff);
+            }
+        }
+        static int clamp(int v) {
+            return Math.max(-32768, Math.min(32767, v));
+        }
+    }
+
+    void setStreamUri(String url) {
+        if (videoView == null || url == null || url.isEmpty())
+            throw new IllegalStateException("no stream");
+        // googlevideo segment URLs can reject unknown user agents;
+        // present the same UA family that obtained the stream.
+        java.util.Map<String, String> headers = new java.util.HashMap<>();
+        headers.put("User-Agent",
+                "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)");
+        headers.put("Referer", "https://www.youtube.com/");
+        videoView.setVideoURI(Uri.parse(url), headers);
+    }
+
+    // Validate a candidate before handing it to VideoView: HLS variant
+    // playlists must fetch as #EXTM3U with a fetchable first segment;
+    // direct mp4 must answer a range request. Mimic a plain player UA.
+    boolean validateStreamUrl(String url) {
+        try {
+            HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(5000); conn.setReadTimeout(5000);
+            conn.setRequestProperty("User-Agent",
+                    "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)");
+            boolean isHls = url.contains("hls_playlist") || url.contains("hls_variant")
+                    || url.contains(".m3u8") || url.contains("/manifest/");
+            if (!isHls) conn.setRequestProperty("Range", "bytes=0-1023");
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 400) { conn.disconnect(); return false; }
+            InputStream in = conn.getInputStream();
+            byte[] buf = new byte[8192];
+            int n = in.read(buf);
+            in.close(); conn.disconnect();
+            if (n <= 0) return false;
+            if (isHls) {
+                String head = new String(buf, 0, n, "UTF-8");
+                if (!head.contains("#EXTM3U")) return false;
+                // Also check the first segment is fetchable when visible.
+                for (String line : head.split("\\n")) {
+                    line = line.trim();
+                    if (line.startsWith("http")) {
+                        HttpURLConnection seg = (HttpURLConnection)
+                                new URL(line).openConnection();
+                        seg.setConnectTimeout(5000); seg.setReadTimeout(5000);
+                        seg.setRequestProperty("User-Agent",
+                                "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)");
+                        seg.setRequestProperty("Range", "bytes=0-1023");
+                        int sc = seg.getResponseCode();
+                        seg.disconnect();
+                        return sc >= 200 && sc < 400;
+                    }
+                }
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    // ---------- stream extraction (InnerTube) ----------
+    // Tries several client contexts; returns an HLS manifest URL or a
+    // progressive mp4 URL, or null. Also captures playback/watchtime
+    // tracking URLs so a signed-in view can register in history.
+    // Returns candidate stream URLs in preference order. For HLS we do
+    // NOT hand VideoView the master manifest: videos with subtitle
+    // renditions (e.g. أسماء الله الحسنى) make Android's MediaPlayer
+    // HLS parser fail on the master playlist (SUBTITLES="vtt" +
+    // timedtext EXT-X-MEDIA entries), which caused the web fallback.
+    // Instead we parse the master ourselves and return direct variant
+    // playlist URLs (360p first, then 480p, 240p), which are clean
+    // muxed VOD playlists. Progressive mp4 and the raw master are kept
+    // as later candidates.
+    List<String> extractStreamCandidates(String videoId) {
+        CachedStream cached = streamCache.get(videoId);
+        if (cached != null && System.currentTimeMillis() - cached.at < 3L * 3600 * 1000
+                && !cached.candidates.isEmpty()) {
+            audioOnlyUrl = cached.audio;
+            audioOnlyUrlLow = cached.audioLow;
+            hlsAudioUrl = cached.hlsAudio;
+            trackingPlaybackUrl = cached.pb;
+            trackingWatchtimeUrl = cached.wt;
+            if (cached.qualities != null) {
+                qualityUrls = new LinkedHashMap<>(cached.qualities);
+                availableQualities = new ArrayList<>(qualityUrls.keySet());
+                currentQuality = preferredQuality(availableQualities);
+            }
+            if (cached.author != null && !cached.author.isEmpty()) {
+                onChannelKnown(videoId, cached.author, cached.channelId);
+            }
+            return new ArrayList<>(cached.candidates);
+        }
+        List<String> out = new ArrayList<>();
+        lastExtractError = "";
+        String[][] clients = {
+            // name, version, userAgent, clientId, extraJson
+            {"IOS_PRODUCER", "0.147.945",
+             "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+             "92", "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\""},
+            {"ANDROID_VR", "1.60.19",
+             "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+             "28", "\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\",\"androidSdkVersion\":32,\"osName\":\"Android\",\"osVersion\":\"12L\""},
+            {"IOS", "21.26.4",
+             "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+             "5", "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\""},
+            {"ANDROID", "21.26.364",
+             "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
+             "3", "\"androidSdkVersion\":30,\"osName\":\"Android\",\"osVersion\":\"11\""},
+            {"IOS_PRODUCER", "0.147.902",
+             "com.google.ios.youtubeproducer/0.147.902 (iPhone15,3; U; CPU iOS 17_5_1 like Mac OS X;)",
+             "92", "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone15,3\",\"osName\":\"iPhone\",\"osVersion\":\"17.5.1.21F90\""},
+            {"ANDROID_VR", "1.61.48",
+             "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+             "28", "\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\",\"androidSdkVersion\":32,\"osName\":\"Android\",\"osVersion\":\"12L\""},
+            {"IOS", "20.11.6",
+             "com.google.ios.youtube/20.11.6 (iPhone15,3; U; CPU iOS 17_5_1 like Mac OS X;)",
+             "5", "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone15,3\",\"osName\":\"iPhone\",\"osVersion\":\"17.5.1.21F90\""},
+        };
+        // Signed-in cookies sometimes trigger bot-checks on some clients
+        // and help on others, so try every client both ways. Collect
+        // candidates from all of them (validated), not just the first.
+        boolean[] authModes = {true, false};
+        for (int attempt = 0; attempt < 2 && out.isEmpty(); attempt++) {
+            if (attempt > 0) {
+                try { Thread.sleep(800L); } catch (Exception ignored) {}
+            }
+            for (String[] c : clients) {
+                for (boolean useAuth : authModes) {
+                    if (!out.isEmpty()) break;
+                    try {
+                        JSONObject resp = innertubePlayer(videoId, c, useAuth);
+                        if (resp == null) continue;
+                        JSONObject ps = resp.optJSONObject("playabilityStatus");
+                        String status = ps == null ? "?" : ps.optString("status");
+                        if (!"OK".equals(status)) {
+                            lastExtractError = c[0] + ": " + status;
+                            continue;
+                        }
+                        JSONObject vd = resp.optJSONObject("videoDetails");
+                        if (vd != null) {
+                            onChannelKnown(videoId, vd.optString("author", ""),
+                                    vd.optString("channelId", ""));
+                        }
+                        JSONObject sd = resp.optJSONObject("streamingData");
+                        if (sd == null) {
+                            lastExtractError = c[0] + ": no streamingData";
+                            continue;
+                        }
+                        JSONArray adaptive = sd.optJSONArray("adaptiveFormats");
+                        if (adaptive != null && audioOnlyUrl == null) {
+                            String a140 = null, a139 = null, aAny = null;
+                            for (int i = 0; i < adaptive.length(); i++) {
+                                JSONObject f = adaptive.getJSONObject(i);
+                                String fu = f.optString("url", "");
+                                if (fu.isEmpty()) continue;
+                                if (!f.optString("mimeType", "").startsWith("audio/mp4")) continue;
+                                int itag = f.optInt("itag");
+                                if (itag == 140) a140 = fu;
+                                else if (itag == 139) a139 = fu;
+                                else if (aAny == null) aAny = fu;
+                            }
+                            audioOnlyUrl = a140 != null ? a140
+                                    : (a139 != null ? a139 : aAny);
+                            // Background prefers the lightest stream
+                            // (139) so it never stutters on weak net.
+                            audioOnlyUrlLow = a139 != null ? a139
+                                    : (a140 != null ? a140 : aAny);
+                        }
+                        // Light but safe first: progressive mp4 itag 18
+                        // (360p single file), then HLS AAC-LC variants
+                        // (360p/240p; HE-AAC variants filtered out after
+                        // the v1.7 exit-on-open), heavier as fallbacks.
+                        // No pre-validation: it delayed start by seconds;
+                        // the player's error listener advances candidates.
+                        List<String> found = new ArrayList<>();
+                        String hls = sd.optString("hlsManifestUrl", "");
+                        Map<Integer, String> qmap = hls.isEmpty()
+                                ? new LinkedHashMap<>()
+                                : hlsQualityManifests(hls, c[2]);
+                        String f22 = null, f18 = null, fAny = null;
+                        JSONArray formats = sd.optJSONArray("formats");
+                        if (formats != null) {
+                            for (int i = 0; i < formats.length(); i++) {
+                                JSONObject f = formats.getJSONObject(i);
+                                String fu = f.optString("url", "");
+                                if (fu.isEmpty()) continue;
+                                int itag = f.optInt("itag");
+                                if (itag == 22) f22 = fu;
+                                else if (itag == 18) f18 = fu;
+                                else if (fAny == null && f.optString("mimeType", "")
+                                        .startsWith("video/mp4")) fAny = fu;
+                            }
+                        }
+                        // Muxed quality manifests first (sound guaranteed
+                        // via the audio rendition in the cleaned master),
+                        // starting at his remembered quality. Progressive
+                        // mp4 (also muxed) next, raw master last. Bare
+                        // variant playlists are NEVER candidates: they
+                        // are video-only and play silent.
+                        if (!qmap.isEmpty()) {
+                            qualityUrls = new LinkedHashMap<>(qmap);
+                            availableQualities = new ArrayList<>(qmap.keySet());
+                            currentQuality = preferredQuality(availableQualities);
+                            for (int h : qualityOrder(availableQualities)) {
+                                found.add(qmap.get(h));
+                            }
+                        }
+                        if (f18 != null) found.add(f18);
+                        if (fAny != null) found.add(fAny);
+                        if (f22 != null) found.add(f22);
+                        if (!hls.isEmpty()) found.add(hls);
+                        // Minimal validation of the first candidate only
+                        // (fetchable playlist/segment) to avoid handing
+                        // VideoView a dead URL, without v1.6's slow
+                        // validate-everything delay. If it fails, drop it.
+                        if (!found.isEmpty() && !validateStreamUrl(found.get(0))) {
+                            found.remove(0);
+                        }
+                        boolean anyValid = !found.isEmpty();
+                        for (String u : found) {
+                            if (!out.contains(u)) out.add(u);
+                            if (out.size() >= 10) break;
+                        }
+                        if (anyValid) {
+                            JSONObject tracking = resp.optJSONObject("playbackTracking");
+                            if (tracking != null) {
+                                JSONObject pb = tracking.optJSONObject("videostatsPlaybackUrl");
+                                if (pb != null) trackingPlaybackUrl = pb.optString("baseUrl", null);
+                                JSONObject wt = tracking.optJSONObject("videostatsWatchtimeUrl");
+                                if (wt != null) trackingWatchtimeUrl = wt.optString("baseUrl", null);
+                            }
+                        }
+                        if (!out.isEmpty()) {
+                            CachedStream cs = new CachedStream();
+                            cs.candidates = new ArrayList<>(out);
+                            cs.qualities = new LinkedHashMap<>(qualityUrls);
+                            cs.audio = audioOnlyUrl;
+                            cs.audioLow = audioOnlyUrlLow;
+                            cs.hlsAudio = hlsAudioUrl;
+                            cs.pb = trackingPlaybackUrl;
+                            cs.wt = trackingWatchtimeUrl;
+                            cs.author = channelName;
+                            cs.channelId = channelId;
+                            cs.at = System.currentTimeMillis();
+                            streamCache.put(videoId, cs);
+                            return out;
+                        }
+                    } catch (Exception e) {
+                        lastExtractError = c[0] + ": " + e.getClass().getSimpleName();
+                    }
+                }
+            }
+        }
+        if (out.isEmpty() && lastExtractError.isEmpty()) {
+            lastExtractError = "no stream";
+        }
+        return out;
+    }
+
+    int preferredQuality(List<Integer> heights) {
+        if (heights == null || heights.isEmpty()) return 0;
+        int want = prefs != null ? prefs.getInt("quality", 360) : 360;
+        if (heights.contains(want)) return want;
+        int[] pref = {360, 240, 480, 144, 720, 1080};
+        for (int h : pref) if (heights.contains(h)) return h;
+        return heights.get(0);
+    }
+
+    // Candidate order: his quality first, then nearest lighter ones
+    // (smooth on his phone), then heavier fallbacks.
+    List<Integer> qualityOrder(List<Integer> heights) {
+        List<Integer> order = new ArrayList<>();
+        int first = preferredQuality(heights);
+        if (first > 0) order.add(first);
+        int[] pref = {360, 240, 480, 144, 720, 1080, 2160};
+        for (int h : pref) {
+            if (heights.contains(h) && !order.contains(h)) order.add(h);
+        }
+        for (int h : heights) if (!order.contains(h)) order.add(h);
+        return order;
+    }
+
+    static String hlsAttr(String line, String name) {
+        String key = name + "=\"";
+        int i = line.indexOf(key);
+        if (i < 0) {
+            key = name + "=";
+            i = line.indexOf(key);
+            if (i < 0) return null;
+            String rest = line.substring(i + key.length());
+            int comma = rest.indexOf(',');
+            return (comma >= 0 ? rest.substring(0, comma) : rest).trim();
+        }
+        int j = line.indexOf('"', i + key.length());
+        return j > i ? line.substring(i + key.length(), j) : null;
+    }
+
+    // Parse YouTube's HLS master and build, per quality height, a
+    // cleaned single-variant master manifest served from localhost.
+    // Why: each variant playlist is VIDEO-ONLY; audio is a separate
+    // EXT-X-MEDIA rendition (AUDIO="234", AAC-LC itag 140) that only
+    // the master references, so a bare variant URL plays silent
+    // (v1.6-v1.8 bug). The raw master has sound but its SUBTITLES="vtt"
+    // timedtext renditions break Android's HLS parser on some videos
+    // (أسماء الله الحسنى). The cleaned master keeps exactly one
+    // AAC-LC variant + its audio rendition and drops subtitles, so
+    // VideoView gets muxed sound at exactly the chosen quality.
+    // HE-AAC (mp4a.40.5, AUDIO="233") variants are excluded: they
+    // were implicated in the v1.7 exit-on-open.
+    Map<Integer, String> hlsQualityManifests(String masterUrl, String ua) {
+        Map<Integer, String> result = new LinkedHashMap<>();
+        try {
+            HttpURLConnection conn = (HttpURLConnection) new URL(masterUrl).openConnection();
+            conn.setConnectTimeout(8000); conn.setReadTimeout(8000);
+            conn.setRequestProperty("User-Agent", ua);
+            InputStream in = conn.getInputStream();
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            byte[] b = new byte[16384]; int n;
+            while ((n = in.read(b)) > 0) buf.write(b, 0, n);
+            in.close(); conn.disconnect();
+            String[] lines = buf.toString("UTF-8").split("\\n");
+            Map<String, String> audioRenditions = new HashMap<>();
+            for (String raw : lines) {
+                String line = raw.trim();
+                if (line.startsWith("#EXT-X-MEDIA")
+                        && "AUDIO".equals(hlsAttr(line, "TYPE"))) {
+                    String gid = hlsAttr(line, "GROUP-ID");
+                    if (gid != null) audioRenditions.put(gid, line);
+                }
+            }
+            for (int i = 0; i + 1 < lines.length; i++) {
+                String line = lines[i].trim();
+                if (!line.startsWith("#EXT-X-STREAM-INF")) continue;
+                String url = lines[i + 1].trim();
+                if (!url.startsWith("http")) continue;
+                String codecs = hlsAttr(line, "CODECS");
+                // Only variants whose CODECS include AAC-LC audio.
+                if (codecs == null || !codecs.contains("mp4a.40.2")) continue;
+                if (codecs.contains("mp4a.40.5")) continue;
+                String audioGroup = hlsAttr(line, "AUDIO");
+                if (audioGroup == null
+                        || !audioRenditions.containsKey(audioGroup)) continue;
+                // v3.1: remember the AAC-LC audio rendition playlist
+                // itself; background playback can stream audio only
+                // even when no adaptive itag 139/140 was returned.
+                if (hlsAudioUrl == null) {
+                    String aUri = hlsAttr(audioRenditions.get(audioGroup), "URI");
+                    if (aUri != null && aUri.startsWith("http")) {
+                        hlsAudioUrl = aUri;
+                    }
+                }
+                int height = 0;
+                String res = hlsAttr(line, "RESOLUTION");
+                if (res != null && res.contains("x")) {
+                    try {
+                        height = Integer.parseInt(
+                                res.substring(res.indexOf('x') + 1).trim());
+                    } catch (Exception ignored) {}
+                }
+                if (height <= 0 || result.containsKey(height)) continue;
+                String streamInf = line
+                        .replaceAll(",SUBTITLES=\"[^\"]*\"", "")
+                        .replaceAll(",CLOSED-CAPTIONS=[^,]*", "");
+                String cleaned = "#EXTM3U\n#EXT-X-VERSION:3\n"
+                        + "#EXT-X-INDEPENDENT-SEGMENTS\n"
+                        + audioRenditions.get(audioGroup) + "\n"
+                        + streamInf + "\n" + url + "\n";
+                String local = serveManifest(cleaned);
+                if (local != null) result.put(height, local);
+            }
+        } catch (Exception ignored) {}
+        // Present heights ascending for the picker.
+        List<Integer> heights = new ArrayList<>(result.keySet());
+        Collections.sort(heights);
+        Map<Integer, String> sorted = new LinkedHashMap<>();
+        for (int h : heights) sorted.put(h, result.get(h));
+        return sorted;
+    }
+
+    String serveManifest(String content) {
+        try {
+            ensureManifestServer();
+            if (manifestPort <= 0) return null;
+            String path;
+            synchronized (MainActivity.class) {
+                path = "/m/" + (++manifestSeq) + ".m3u8";
+            }
+            manifestStore.put(path, content.getBytes("UTF-8"));
+            return "http://127.0.0.1:" + manifestPort + path;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static synchronized void ensureManifestServer() throws Exception {
+        if (manifestServer != null && !manifestServer.isClosed()) return;
+        manifestServer = new ServerSocket(0, 50,
+                java.net.InetAddress.getByName("127.0.0.1"));
+        manifestPort = manifestServer.getLocalPort();
+        Thread t = new Thread(() -> {
+            while (manifestServer != null && !manifestServer.isClosed()) {
+                Socket sock = null;
+                try {
+                    sock = manifestServer.accept();
+                    BufferedReader rd = new BufferedReader(
+                            new InputStreamReader(sock.getInputStream(), "UTF-8"));
+                    String req = rd.readLine();
+                    String path = null;
+                    if (req != null) {
+                        String[] parts = req.split(" ");
+                        if (parts.length >= 2) path = parts[1];
+                    }
+                    byte[] body = path != null ? manifestStore.get(path) : null;
+                    OutputStream os = sock.getOutputStream();
+                    if (body == null) {
+                        os.write(("HTTP/1.1 404 Not Found\r\n"
+                                + "Content-Length: 0\r\n\r\n").getBytes("UTF-8"));
+                    } else {
+                        os.write(("HTTP/1.1 200 OK\r\n"
+                                + "Content-Type: application/vnd.apple.mpegurl\r\n"
+                                + "Content-Length: " + body.length + "\r\n"
+                                + "Connection: close\r\n\r\n").getBytes("UTF-8"));
+                        os.write(body);
+                    }
+                    os.flush();
+                } catch (Exception ignored) {
+                } finally {
+                    try { if (sock != null) sock.close(); } catch (Exception ignored) {}
+                }
+            }
+        });
+        t.setDaemon(true);
+        t.start();
+    }
+
+    // ---------- «الجودة» quality picker ----------
+    void showQualityPicker(final Playlist p, final Video v) {
+        if (availableQualities.isEmpty() || qualityUrls.isEmpty()) {
+            Toast.makeText(this, "الجودات لسه بتتجهز، جرّب بعد ما الفيديو يشتغل",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        final List<Integer> heights = new ArrayList<>(availableQualities);
+        Collections.sort(heights);
+        String[] items = new String[heights.size()];
+        int checked = -1;
+        for (int i = 0; i < heights.size(); i++) {
+            items[i] = heights.get(i) + "p"
+                    + (heights.get(i) == currentQuality ? "  ✓" : "");
+            if (heights.get(i) == currentQuality) checked = i;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("اختار الجودة")
+                .setSingleChoiceItems(items, checked, (dialog, which) -> {
+                    dialog.dismiss();
+                    switchQuality(p, v, heights.get(which));
+                })
+                .setNegativeButton("إلغاء", null)
+                .show();
+    }
+
+    void switchQuality(final Playlist p, final Video v, int height) {
+        String url = qualityUrls.get(height);
+        if (url == null || videoView == null) return;
+        if (height == currentQuality && videoView.isPlaying()) {
+            Toast.makeText(this, "إنت على " + height + "p أصلًا",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        prefs.edit().putInt("quality", height).apply();
+        currentQuality = height;
+        if (qualityBtn != null) qualityBtn.setText("الجودة: " + height + "p");
+        // Keep his place: onPrepared seeks back to resumePosMs.
+        saveCurrentPosition();
+        try { resumePosMs = videoView.getCurrentPosition(); }
+        catch (Exception ignored) { resumePosMs = 0; }
+        if (resumePosMs < 5000) {
+            int keep = pendingResumeMs > 0 ? pendingResumeMs
+                    : prefs.getInt("pos_" + v.ytId, 0);
+            if (keep >= 5000) resumePosMs = keep;
+        }
+        int idx = streamCandidates.indexOf(url);
+        if (idx >= 0) streamCandidateIdx = idx;
+        try {
+            setStreamUri(url);
+            videoView.requestFocus();
+            Toast.makeText(this, "بنبدّل لجودة " + height + "p",
+                    Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "ما عرفناش نبدّل الجودة، الفيديو زي ما هو",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    // ---------- «تلخيص الفيديو» summarize ----------
+    // Fetches the video's captions (InnerTube timedtext via the IOS /
+    // ANDROID clients, which expose captionTracks) and shows an
+    // extractive summary: the key sentences scored by word frequency.
+    // If the video has no captions, falls back to sharing the video
+    // to لولو on WhatsApp with «لولو لخصيلي الفيديو ده».
+    void summarizeVideo(final Video v) {
+        Toast.makeText(this, "بنجهز التلخيص...", Toast.LENGTH_SHORT).show();
+        netPool.execute(() -> {
+            String summary = null;
+            try { summary = fetchCaptionSummary(v.ytId); }
+            catch (Exception ignored) {}
+            final String result = summary;
+            mainHandler.post(() -> {
+                if (result != null && !result.trim().isEmpty()) {
+                    new AlertDialog.Builder(this)
+                            .setTitle("تلخيص الفيديو")
+                            .setMessage(result)
+                            .setPositiveButton("ابعت للولو", (d, w) -> shareToLolo(v))
+                            .setNegativeButton("قفل", null)
+                            .show();
+                } else {
+                    Toast.makeText(this,
+                            "الفيديو ده مالوش ترجمة جاهزة، ابعته للولو تلخصهولك",
+                            Toast.LENGTH_LONG).show();
+                    shareToLolo(v);
+                }
+            });
+        });
+    }
+
+    void shareToLolo(Video v) {
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_TEXT, "لولو لخصيلي الفيديو ده\n"
+                    + v.title + "\nhttps://youtu.be/" + v.ytId);
+            suppressBgOnce = true;
+            startActivity(Intent.createChooser(send, "ابعت للولو"));
+        } catch (Exception e) {
+            Toast.makeText(this, "ما عرفناش نفتح المشاركة", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    String fetchCaptionSummary(String videoId) throws Exception {
+        String[][] capClients = {
+            {"IOS", "21.26.4",
+             "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+             "5", "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\""},
+            {"ANDROID", "21.26.364",
+             "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
+             "3", "\"androidSdkVersion\":30,\"osName\":\"Android\",\"osVersion\":\"11\""},
+        };
+        JSONArray tracks = null;
+        String usedUa = capClients[0][2];
+        for (String[] c : capClients) {
+            for (boolean useAuth : new boolean[]{false, true}) {
+                try {
+                    JSONObject resp = innertubePlayer(videoId, c, useAuth);
+                    JSONObject caps = resp == null ? null
+                            : resp.optJSONObject("captions");
+                    JSONObject renderer = caps == null ? null
+                            : caps.optJSONObject("playerCaptionsTracklistRenderer");
+                    JSONArray t = renderer == null ? null
+                            : renderer.optJSONArray("captionTracks");
+                    if (t != null && t.length() > 0) {
+                        tracks = t; usedUa = c[2]; break;
+                    }
+                } catch (Exception ignored) {}
+            }
+            if (tracks != null) break;
+        }
+        if (tracks == null) return null;
+        // Prefer Arabic manual, then Arabic auto, then English, then any.
+        JSONObject best = null;
+        int bestScore = -1;
+        for (int i = 0; i < tracks.length(); i++) {
+            JSONObject t = tracks.getJSONObject(i);
+            String lang = t.optString("languageCode", "");
+            boolean asr = "asr".equals(t.optString("kind", ""));
+            int score = lang.startsWith("ar") ? (asr ? 3 : 4)
+                    : (lang.startsWith("en") ? 2 : 1);
+            if (score > bestScore) { bestScore = score; best = t; }
+        }
+        if (best == null) return null;
+        String base = best.optString("baseUrl", "");
+        if (base.isEmpty()) return null;
+        String url = base + (base.contains("?") ? "&" : "?") + "fmt=json3";
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        conn.setConnectTimeout(8000); conn.setReadTimeout(8000);
+        conn.setRequestProperty("User-Agent", usedUa);
+        InputStream in = conn.getInputStream();
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        byte[] b = new byte[16384]; int n;
+        while ((n = in.read(b)) > 0) buf.write(b, 0, n);
+        in.close(); conn.disconnect();
+        JSONObject json = new JSONObject(buf.toString("UTF-8"));
+        JSONArray events = json.optJSONArray("events");
+        if (events == null) return null;
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < events.length(); i++) {
+            JSONArray segs = events.getJSONObject(i).optJSONArray("segs");
+            if (segs == null) continue;
+            for (int j = 0; j < segs.length(); j++) {
+                String utf8 = segs.getJSONObject(j).optString("utf8", "");
+                if (!utf8.isEmpty()) text.append(utf8).append(' ');
+            }
+        }
+        return extractiveSummary(text.toString());
+    }
+
+    // Timed caption cues for the الترجمة overlay: same track choice
+    // as the summary (Arabic manual, Arabic auto, English, any).
+    // Returns parallel lists via captionTimes/captionTexts fields of
+    // a throwaway holder pattern: [times, texts] as Object[].
+    Object[] fetchCaptionCues(String videoId) throws Exception {
+        String[][] capClients = {
+            {"IOS", "21.26.4",
+             "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+             "5", "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\""},
+            {"ANDROID", "21.26.364",
+             "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
+             "3", "\"androidSdkVersion\":30,\"osName\":\"Android\",\"osVersion\":\"11\""},
+        };
+        JSONArray tracks = null;
+        String usedUa = capClients[0][2];
+        for (String[] c : capClients) {
+            for (boolean useAuth : new boolean[]{false, true}) {
+                try {
+                    JSONObject resp = innertubePlayer(videoId, c, useAuth);
+                    JSONObject caps = resp == null ? null
+                            : resp.optJSONObject("captions");
+                    JSONObject renderer = caps == null ? null
+                            : caps.optJSONObject("playerCaptionsTracklistRenderer");
+                    JSONArray t = renderer == null ? null
+                            : renderer.optJSONArray("captionTracks");
+                    if (t != null && t.length() > 0) {
+                        tracks = t; usedUa = c[2]; break;
+                    }
+                } catch (Exception ignored) {}
+            }
+            if (tracks != null) break;
+        }
+        if (tracks == null) return null;
+        JSONObject best = null;
+        int bestScore = -1;
+        for (int i = 0; i < tracks.length(); i++) {
+            JSONObject t = tracks.getJSONObject(i);
+            String lang = t.optString("languageCode", "");
+            boolean asr = "asr".equals(t.optString("kind", ""));
+            int score = lang.startsWith("ar") ? (asr ? 3 : 4)
+                    : (lang.startsWith("en") ? 2 : 1);
+            if (score > bestScore) { bestScore = score; best = t; }
+        }
+        if (best == null) return null;
+        String base = best.optString("baseUrl", "");
+        if (base.isEmpty()) return null;
+        String url = base + (base.contains("?") ? "&" : "?") + "fmt=json3";
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        conn.setConnectTimeout(8000); conn.setReadTimeout(8000);
+        conn.setRequestProperty("User-Agent", usedUa);
+        InputStream in = conn.getInputStream();
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        byte[] b = new byte[16384]; int n;
+        while ((n = in.read(b)) > 0) buf.write(b, 0, n);
+        in.close(); conn.disconnect();
+        JSONObject json = new JSONObject(buf.toString("UTF-8"));
+        JSONArray events = json.optJSONArray("events");
+        if (events == null) return null;
+        List<long[]> times = new ArrayList<>();
+        List<String> texts = new ArrayList<>();
+        for (int i = 0; i < events.length(); i++) {
+            JSONObject ev = events.getJSONObject(i);
+            JSONArray segs = ev.optJSONArray("segs");
+            if (segs == null) continue;
+            StringBuilder cue = new StringBuilder();
+            for (int j = 0; j < segs.length(); j++) {
+                cue.append(segs.getJSONObject(j).optString("utf8", ""));
+            }
+            String cueText = cue.toString().replace("\n", " ")
+                    .replaceAll("\\s+", " ").trim();
+            if (cueText.isEmpty()) continue;
+            long start = ev.optLong("tStartMs", -1);
+            long dur = ev.optLong("dDurationMs", 3000);
+            if (start < 0) continue;
+            times.add(new long[]{start, start + Math.max(dur, 800)});
+            texts.add(cueText);
+        }
+        if (times.isEmpty()) return null;
+        return new Object[]{times, texts};
+    }
+
+    // Rich structured extractive summary (v2.3): core idea, 8-12 key
+    // points covering the whole video in order (best sentence from
+    // each segment of the transcript), and practical steps when the
+    // video contains actionable advice. Extractive, not AI-written:
+    // sentences come from the captions themselves, cleaned of filler
+    // and repetition, so quality follows caption quality.
+    String cleanCaptionText(String raw) {
+        String text = raw.replaceAll("\\[[^\\]]*\\]", " ")
+                .replaceAll("\\([^)]*\\)", " ")
+                .replace(">>", " ")
+                .replaceAll("https?://\\S+", " ")
+                .replaceAll("\\s+", " ").trim();
+        Set<String> filler = new HashSet<>();
+        Collections.addAll(filler, "يعني", "طبعا", "طبعاً", "بص", "شوف",
+                "اه", "آه", "امم", "ممم", "كده", "كدا", "تمام", "ماشي",
+                "اوكي", "أوكي", "like", "um", "uh", "yeah", "okay");
+        StringBuilder out = new StringBuilder();
+        String prev = "";
+        for (String w : text.split(" ")) {
+            String bare = w.replaceAll("[^\\p{L}\\p{N}]", "");
+            if (filler.contains(bare)) continue;
+            if (bare.equals(prev) && bare.length() > 2) continue; // stutter
+            prev = bare;
+            out.append(w).append(' ');
+        }
+        return out.toString().replaceAll("\\s+", " ").trim();
+    }
+
+    Set<String> wordSet(String snt) {
+        Set<String> set = new HashSet<>();
+        for (String w : snt.toLowerCase(Locale.US).split("[^\\p{L}\\p{N}]+")) {
+            if (w.length() > 3) set.add(w);
+        }
+        return set;
+    }
+    boolean tooSimilar(String a, List<String> others) {
+        Set<String> wa = wordSet(a);
+        if (wa.isEmpty()) return true;
+        for (String o : others) {
+            Set<String> wo = wordSet(o);
+            int inter = 0;
+            for (String w : wa) if (wo.contains(w)) inter++;
+            double j = (double) inter / Math.max(1, Math.min(wa.size(), wo.size()));
+            if (j > 0.55) return true;
+        }
+        return false;
+    }
+
+    String extractiveSummary(String raw) {
+        String text = cleanCaptionText(raw);
+        if (text.length() < 80) return null;
+        List<String> sentences = new ArrayList<>();
+        for (String part : text.split("(?<=[.؟!])\\s+")) {
+            String snt = part.trim();
+            if (snt.length() >= 30 && snt.length() <= 340) sentences.add(snt);
+        }
+        if (sentences.size() < 10) {
+            // Auto-captions often lack punctuation: chunk by words.
+            sentences.clear();
+            String[] words = text.split(" ");
+            StringBuilder chunk = new StringBuilder();
+            int count = 0;
+            for (String w : words) {
+                chunk.append(w).append(' ');
+                if (++count >= 24) {
+                    sentences.add(chunk.toString().trim());
+                    chunk.setLength(0); count = 0;
+                }
+            }
+            if (chunk.length() > 50) sentences.add(chunk.toString().trim());
+        }
+        if (sentences.isEmpty()) return null;
+        Set<String> stop = new HashSet<>();
+        Collections.addAll(stop, "في", "من", "على", "إلى", "أن", "إن", "ما",
+                "لا", "هو", "هي", "ده", "دي", "اللي", "عشان", "بس",
+                "أو", "و", "ثم", "كان", "يكون", "مع", "عن", "بعد",
+                "قبل", "عند", "لما", "لو", "مش", "أنا", "إنت", "احنا",
+                "هذا", "هذه", "ذلك", "كل", "أي", "عندك", "عندنا", "the",
+                "and", "that", "this", "with", "for", "you", "are", "have",
+                "will", "your", "what", "when", "they", "them", "then");
+        Map<String, Integer> freq = new HashMap<>();
+        for (String w : text.toLowerCase(Locale.US).split("[^\\p{L}\\p{N}]+")) {
+            if (w.length() > 3 && !stop.contains(w)) {
+                Integer cur = freq.get(w);
+                freq.put(w, cur == null ? 1 : cur + 1);
+            }
+        }
+        String[] keyMarkers = {"المهم", "الأهم", "الأساسي", "الخلاصة",
+                "الفكرة", "النتيجة", "السبب", "لذلك", "بالتالي", "أولا",
+                "أولاً", "ثانيا", "ثانياً", "أخيرا", "أخيراً", "ركز",
+                "خلي بالك", "انتبه", "الحقيقة", "المشكلة", "الحل",
+                "important", "key", "result", "because", "finally"};
+        String[] actionMarkers = {"لازم", "يجب", "ابدأ", "ابدأ", "حاول",
+                "اعمل", "ركز", "تجنب", "اكتب", "حدد", "قلل", "زود",
+                "مارس", "التزم", "خطوة", "خطوات", "طبق", "جرب", "امنع",
+                "وقف", "شيل", "حط", "خلي", "نظم", "خطط", "راجع",
+                "you should", "you need", "start", "try to", "avoid",
+                "make sure", "step"};
+        final double[] scores = new double[sentences.size()];
+        final boolean[] actionable = new boolean[sentences.size()];
+        for (int i = 0; i < sentences.size(); i++) {
+            String snt = sentences.get(i);
+            String low = snt.toLowerCase(Locale.US);
+            double sum = 0; int counted = 0;
+            for (String w : low.split("[^\\p{L}\\p{N}]+")) {
+                Integer f = freq.get(w);
+                if (f != null) { sum += Math.min(f, 12); counted++; }
+            }
+            double score = counted > 0 ? sum / counted : 0;
+            for (String m : keyMarkers) if (low.contains(m)) score += 1.2;
+            for (String m : actionMarkers) {
+                if (low.contains(m)) { score += 0.7; actionable[i] = true; }
+            }
+            if (i < 3) score += 0.6;
+            if (snt.length() > 260) score -= 0.8;
+            scores[i] = score;
+        }
+        // Core idea: strongest sentence in the first third.
+        int coreIdx = 0;
+        int firstThird = Math.max(1, sentences.size() / 3);
+        for (int i = 1; i < firstThird; i++) {
+            if (scores[i] > scores[coreIdx]) coreIdx = i;
+        }
+        // Key points: best sentence from each segment, in order.
+        int target = Math.max(4, Math.min(12, sentences.size()));
+        if (sentences.size() >= 24) target = Math.max(8, target);
+        List<String> points = new ArrayList<>();
+        List<Integer> pointIdx = new ArrayList<>();
+        for (int seg = 0; seg < target; seg++) {
+            int from = seg * sentences.size() / target;
+            int to = Math.max(from + 1, (seg + 1) * sentences.size() / target);
+            List<Integer> cand = new ArrayList<>();
+            for (int i = from; i < Math.min(to, sentences.size()); i++) {
+                if (i != coreIdx) cand.add(i);
+            }
+            Collections.sort(cand, (a, b2) -> Double.compare(scores[b2], scores[a]));
+            for (int i : cand) {
+                if (!tooSimilar(sentences.get(i), points)
+                        && !tooSimilar(sentences.get(i),
+                                Collections.singletonList(sentences.get(coreIdx)))) {
+                    points.add(sentences.get(i));
+                    pointIdx.add(i);
+                    break;
+                }
+            }
+        }
+        // Practical steps: actionable sentences, best first then order.
+        List<Integer> act = new ArrayList<>();
+        for (int i = 0; i < sentences.size(); i++) {
+            if (actionable[i] && i != coreIdx) act.add(i);
+        }
+        Collections.sort(act, (a, b2) -> Double.compare(scores[b2], scores[a]));
+        List<String> steps = new ArrayList<>();
+        List<Integer> stepIdx = new ArrayList<>();
+        for (int i : act) {
+            if (steps.size() >= 6) break;
+            if (!tooSimilar(sentences.get(i), steps)
+                    && !tooSimilar(sentences.get(i), points)) {
+                steps.add(sentences.get(i));
+                stepIdx.add(i);
+            }
+        }
+        if (steps.size() < 2) { steps.clear(); stepIdx.clear(); }
+        else {
+            List<Integer> order = new ArrayList<>();
+            for (int i = 0; i < steps.size(); i++) order.add(i);
+            Collections.sort(order, (a, b2) -> stepIdx.get(a) - stepIdx.get(b2));
+            List<String> sorted = new ArrayList<>();
+            for (int i : order) sorted.add(steps.get(i));
+            steps = sorted;
+        }
+        StringBuilder out = new StringBuilder();
+        out.append("الفكرة الأساسية:\n").append(trimPoint(sentences.get(coreIdx)));
+        out.append("\n\nأهم النقاط الجوهرية:\n");
+        for (int i = 0; i < points.size(); i++) {
+            out.append(i + 1).append(". ").append(trimPoint(points.get(i)))
+                    .append("\n");
+        }
+        if (!steps.isEmpty()) {
+            out.append("\nمهام وخطوات عملية:\n");
+            for (String st : steps) {
+                out.append("• ").append(trimPoint(st)).append("\n");
+            }
+        }
+        out.append("\n(من ترجمة الفيديو نفسه، ولو عايز تلخيص أعمق دوس «ابعت للولو»)");
+        return out.toString().trim();
+    }
+    String trimPoint(String snt) {
+        String t = snt.trim();
+        if (t.length() > 280) t = t.substring(0, 280).trim() + "…";
+        return t;
+    }
+
+    JSONObject innertubePlayer(String videoId, String[] c, boolean useAuth) throws Exception {
+        String body = "{\"context\":{\"client\":{\"clientName\":\"" + c[0]
+                + "\",\"clientVersion\":\"" + c[1] + "\",\"hl\":\"ar\",\"gl\":\"EG\""
+                + ",\"userAgent\":\"" + c[2] + "\"," + c[4]
+                + "}},\"videoId\":\"" + videoId
+                + "\",\"racyCheckOk\":true,\"contentCheckOk\":true}";
+        URL url = new URL("https://www.youtube.com/youtubei/v1/player"
+                + "?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8&prettyPrint=false");
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setRequestMethod("POST");
+        conn.setConnectTimeout(8000); conn.setReadTimeout(8000);
+        conn.setRequestProperty("Content-Type", "application/json");
+        conn.setRequestProperty("User-Agent", c[2]);
+        conn.setRequestProperty("X-YouTube-Client-Name", c[3]);
+        conn.setRequestProperty("X-YouTube-Client-Version", c[1]);
+        if (useAuth) addAuthHeaders(conn);
+        conn.setDoOutput(true);
+        OutputStream os = conn.getOutputStream();
+        os.write(body.getBytes("UTF-8")); os.close();
+        InputStream in = conn.getInputStream();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[16384]; int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        in.close(); conn.disconnect();
+        return new JSONObject(out.toString("UTF-8"));
+    }
+
+    // Attach the signed-in YouTube cookies (from the sign-in WebView) so
+    // playback counts toward his watch history. Password is never seen.
+    void addAuthHeaders(HttpURLConnection conn) {
+        try {
+            String cookies = CookieManager.getInstance().getCookie("https://www.youtube.com");
+            if (cookies == null || cookies.isEmpty()) return;
+            conn.setRequestProperty("Cookie", cookies);
+            String sapisid = null;
+            for (String part : cookies.split(";")) {
+                String kv = part.trim();
+                if (kv.startsWith("SAPISID=")) sapisid = kv.substring(8);
+                if (kv.startsWith("__Secure-3PAPISID=") && sapisid == null)
+                    sapisid = kv.substring(17);
+            }
+            if (sapisid != null) {
+                long ts = System.currentTimeMillis() / 1000;
+                MessageDigest md = MessageDigest.getInstance("SHA-1");
+                byte[] hash = md.digest((ts + " " + sapisid + " https://www.youtube.com")
+                        .getBytes("UTF-8"));
+                StringBuilder sb = new StringBuilder();
+                for (byte b : hash) sb.append(String.format(Locale.US, "%02x", b));
+                conn.setRequestProperty("Authorization", "SAPISIDHASH " + ts + "_" + sb);
+                conn.setRequestProperty("X-Origin", "https://www.youtube.com");
+            }
+        } catch (Exception ignored) {}
+    }
+
+    void fireTracking(final String baseUrl, final int positionSecs) {
+        if (baseUrl == null || baseUrl.isEmpty()) return;
+        netPool.execute(() -> {
+            try {
+                String u = baseUrl.replace("[VSS_CMT]", String.valueOf(positionSecs))
+                        .replace("[VSS_CONN]", "wifi");
+                if (u.contains("/api/stats/watchtime")) {
+                    u += "&st=" + Math.max(0, positionSecs - 30) + "&et=" + positionSecs
+                            + "&cmt=" + positionSecs + "&state=playing";
+                }
+                HttpURLConnection conn = (HttpURLConnection) new URL(u).openConnection();
+                conn.setConnectTimeout(5000); conn.setReadTimeout(5000);
+                conn.setRequestProperty("User-Agent", CHROME_UA);
+                addAuthHeaders(conn);
+                conn.getResponseCode();
+                conn.disconnect();
+            } catch (Exception ignored) {}
+        });
+    }
+
+    // ---------- fallback web player (v1.4 behaviour) ----------
+    void showWebPlayer(final Playlist p, final Video v) {
+        screen = 2; currentPlaylist = p; currentVideo = v;
+        stopNativePlayer();
+        LinearLayout col = column();
+        Button back = chipButton("\u2039  رجوع");
+        back.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+        back.setOnClickListener(view -> showPlaylist(p));
+        col.addView(back);
+        TextView title = tv(v.position + ". " + v.title, 17, TEXT, true);
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setPadding(0, dp(6), 0, dp(4));
+        col.addView(title);
+        TextView noteTop = tv("الفيديو ده اشتغل بالطريقة البديلة.", 13, MUTED, false);
+        noteTop.setPadding(0, 0, 0, dp(12));
+        col.addView(noteTop);
+
+        webView = new WebView(this);
+        webView.setBackgroundColor(Color.BLACK);
+        WebSettings s = webView.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        s.setSupportZoom(false);
+        s.setUserAgentString(CHROME_UA);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        cm.setAcceptThirdPartyCookies(webView, true);
+        webView.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                String host = req.getUrl().getHost();
+                if (host != null && (host.endsWith("youtube.com")
+                        || host.endsWith("youtube-nocookie.com")
+                        || host.endsWith("google.com") || host.endsWith("gstatic.com")
+                        || host.endsWith("googlevideo.com") || host.endsWith("ytimg.com")
+                        || host.endsWith("googleusercontent.com"))) {
+                    return false;
+                }
+                return true;
+            }
+            @Override public void onPageFinished(WebView view, String url) {
+                CookieManager.getInstance().flush();
+            }
+        });
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override public void onShowCustomView(View view, CustomViewCallback callback) {
+                customView = view; customCallback = callback;
+                rootFrame.addView(view, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+            @Override public void onHideCustomView() {
+                if (customView != null) rootFrame.removeView(customView);
+                customView = null;
+                if (customCallback != null) customCallback.onCustomViewHidden();
+                customCallback = null;
+            }
+        });
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        wlp.bottomMargin = dp(12);
+        col.addView(webView, wlp);
+        webView.loadUrl("https://m.youtube.com/watch?v=" + v.ytId);
+
+        Button doneBtn = goldButton(isDone(p, v) ? "✓ خلصته قبل كده" : "خلصت الفيديو ده");
+        doneBtn.setOnClickListener(view -> {
+            setDone(p, v, true);
+            Toast.makeText(this, "برافو عليك، اتعلّم عليه إنه خلص", Toast.LENGTH_SHORT).show();
+            showPlaylist(p);
+        });
+        col.addView(doneBtn);
+        Button gt = chipButton("افتح في GreenTuber");
+        gt.setTextColor(MUTED);
+        LinearLayout.LayoutParams gtLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
+        gtLp.gravity = Gravity.CENTER_HORIZONTAL;
+        gt.setLayoutParams(gtLp);
+        gt.setOnClickListener(view -> openGreenTuber(v));
+        col.addView(gt);
+        rootFrame.removeAllViews();
+        rootFrame.addView(col, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    // ---------- YouTube sign-in (optional, for watch history) ----------
+    void showSignIn() {
+        screen = 3;
+        destroyWebView();
+        LinearLayout col = column();
+        col.setPadding(dp(18), dp(20), dp(18), dp(20));
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.HORIZONTAL);
+        hero.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        hero.setGravity(Gravity.CENTER_VERTICAL);
+        hero.setBackground(gradientHero());
+        hero.setElevation(dp(6));
+        hero.setPadding(dp(18), dp(16), dp(18), dp(16));
+        TextView logo = tv("\u25B6", 24, BG, true);
+        logo.setGravity(Gravity.CENTER);
+        logo.setBackground(rounded(GOLD, GOLD, 0, 999));
+        hero.addView(logo, new LinearLayout.LayoutParams(dp(54), dp(54)));
+        LinearLayout heroTexts = new LinearLayout(this);
+        heroTexts.setOrientation(LinearLayout.VERTICAL);
+        heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        heroTexts.setPadding(dp(14), 0, 0, 0);
+        heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 5.0", 13, MUTED, false));
+        hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        heroLp.bottomMargin = dp(14);
+        hero.setLayoutParams(heroLp);
+        col.addView(hero);
+        Button back = darkButton("‹ رجوع");
+        back.setOnClickListener(view -> showHome());
+        col.addView(back);
+        TextView note = tv("سجّل دخولك بحساب يوتيوب بتاعك بنفسك مرة واحدة، وبعدها "
+                + "الفيديوهات اللي تشوفها جوّه التطبيق هتتحسب في سجل مشاهدات يوتيوب بتاعك.",
+                14, MUTED, false);
+        note.setPadding(0, dp(4), 0, dp(12));
+        col.addView(note);
+
+        webView = new WebView(this);
+        WebSettings s = webView.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        s.setUserAgentString(CHROME_UA);
+        CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        cm.setAcceptThirdPartyCookies(webView, true);
+        webView.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) {
+                CookieManager.getInstance().flush();
+            }
+        });
+        webView.setWebChromeClient(new WebChromeClient());
+        col.addView(webView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        rootFrame.removeAllViews();
+        rootFrame.addView(col, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        webView.loadUrl("https://accounts.google.com/ServiceLogin?service=youtube"
+                + "&continue=https://www.youtube.com/");
+    }
+
+    void openGreenTuber(Video v) {
+        suppressBgOnce = true;
+        openInGreenTuberOnly(
+                "https://www.youtube.com/watch?v=" + v.ytId,
+                "https://www.youtube.com/watch?v=" + v.ytId);
+    }
+    // v4.0: GreenTuber itself must open the playlist page.
+    // Plain chooser goes to YouTube (default handler), and
+    // www.youtube.com/playlist explicit-package opened the
+    // first video on Saad's phone. NewPipe's RouterActivity
+    // distinguishes LinkType.PLAYLIST and its Preferred
+    // 'open' action applies to shared video links, not
+    // playlist links, so a playlist URL should land on the
+    // playlist/info page. Use the YouTube Music playlist
+    // host, which NewPipe-family extractors parse as a
+    // playlist, targeted explicitly at GreenTuber with
+    // BROWSABLE; never a chooser, never YouTube. Fall back
+    // to www host explicit-package, then copy-link.
+    // v4.1: Saad decided playlist may open in YouTube.
+    void openGreenTuberPlaylist(Playlist p) {
+        suppressBgOnce = true;
+        openPlainUrl("https://www.youtube.com/playlist?list=" + p.ytId);
+    }
+    // Explicit-package VIEW with resolve check inside GreenTuber
+    // itself. Returns false (and copies copyUrl + toast) instead
+    // of ever falling through to YouTube or a chooser.
+    boolean openInGreenTuberOnly(String url, String copyUrl) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            i.setPackage("by.green.tuber");
+            i.addCategory(Intent.CATEGORY_BROWSABLE);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            android.content.pm.ResolveInfo ri =
+                    getPackageManager().resolveActivity(i,
+                            PackageManager.MATCH_DEFAULT_ONLY);
+            if (ri != null && ri.activityInfo != null
+                    && "by.green.tuber".equals(ri.activityInfo.packageName)) {
+                startActivity(i);
+                return true;
+            }
+        } catch (Exception ignored) {}
+        try {
+            ClipboardManager cm = (ClipboardManager)
+                    getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(
+                    ClipData.newPlainText("youtube", copyUrl));
+        } catch (Exception ignored) {}
+        Toast.makeText(this,
+                "اتنسخ اللينك، الصقه في بحث GreenTuber",
+                Toast.LENGTH_LONG).show();
+        return false;
+    }
+    void destroyWebView() {
+        if (webView != null) {
+            try { webView.stopLoading(); webView.destroy(); } catch (Exception ignored) {}
+            webView = null;
+        }
+        customView = null; customCallback = null;
+    }
+
+    @Override public void onBackPressed() {
+        if (customView != null) {
+            if (webView != null && webView.getWebChromeClient() != null) {
+                webView.getWebChromeClient().onHideCustomView();
+            }
+            return;
+        }
+        if (screen == 3) {
+            if (webView != null && webView.canGoBack()) { webView.goBack(); return; }
+            showHome(); return;
+        }
+        if (isFullscreen) { toggleFullscreen(); return; }
+        if (screen == 2 && currentPlaylist != null) { showPlaylist(currentPlaylist); return; }
+        if (screen == 1) { scrollYPlaylist = 0; showHome(); return; }
+        super.onBackPressed();
+    }
+
+    @Override protected void onPause() {
+        saveCurrentPosition();
+        super.onPause();
+        CookieManager.getInstance().flush();
+        // v3.2: trust the system PiP state too; in PiP playback
+        // continues in the floating window, so never hand off to
+        // the audio service and never pause the VideoView.
+        boolean pipActive = inPip || (Build.VERSION.SDK_INT >= 24
+                && isInPictureInPictureMode());
+        if (pipActive) {
+            inPip = true;
+            if (videoView != null && playerActive && !userPaused) {
+                try { videoView.start(); } catch (Exception ignored) {}
+            }
+            suppressBgOnce = false;
+            return;
+        }
+        boolean handed = false;
+        if (playerActive && currentVideo != null && !inPip
+                && bgPlayOn && !suppressBgOnce
+                && isCurrentlyPlaying() && !userPaused) {
+            handed = startBackgroundPlayback();
+        }
+        bgHandoff = handed;
+        if (!handed && playerActive && currentVideo != null && !inPip
+                && bgPlayOn && !suppressBgOnce && !userPaused
+                && isCurrentlyPlaying()) {
+            Toast.makeText(this,
+                    "التشغيل في الخلفية ما نفعش المرة دي، الصوت هيقف",
+                    Toast.LENGTH_LONG).show();
+        }
+        suppressBgOnce = false;
+        if (!handed && videoView != null && videoView.isPlaying() && !inPip) {
+            videoView.pause();
+            if (playPauseBtn != null) playPauseBtn.setText("\u25B6");
+        }
+        if (!handed && vocalPlayer != null) vocalPlayer.setPaused(true);
+        if (audioOnlyOn && audioMp != null && audioPrepared
+                && audioMp.isPlaying()) {
+            try { audioMp.pause(); } catch (Exception ignored) {}
+            if (!handed && playPauseBtn != null) playPauseBtn.setText("\u25B6");
+        }
+        saveCurrentPosition();
+        if (webView != null) webView.onPause();
+    }
+    @Override protected void onStop() {
+        saveCurrentPosition();
+        super.onStop();
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        if (webView != null) webView.onResume();
+        // v3.0: if the background service is audible for ANY video,
+        // silence it synchronously before in-app sound can resume.
+        if (PlaybackService.active && !bgHandoff) stopBackgroundService();
+        if (bgHandoff && currentVideo != null
+                && PlaybackService.isActiveFor(currentVideo.ytId)) {
+            int pos = PlaybackService.currentPosition();
+            boolean wasPlaying = PlaybackService.playing;
+            stopBackgroundService();
+            bgHandoff = false;
+            // Never move his place backwards if the service
+            // reports a stale/zero position.
+            int savedPos = prefs.getInt("pos_" + currentVideo.ytId, 0);
+            if (pos <= 0 && savedPos > 0) pos = savedPos;
+            if (pos > 0) {
+                prefs.edit().putInt("pos_" + currentVideo.ytId, pos).commit();
+            }
+            // Restore in-app volume ownership: muted only while the
+            // no-music decode path owns sound.
+            if (nativeMp != null) {
+                try { nativeMp.setVolume(vocalDecodeActive ? 0f : 1f,
+                        vocalDecodeActive ? 0f : 1f); }
+                catch (Exception ignored) {}
+            }
+            if (vocalPlayer != null && !userPaused) {
+                vocalPlayer.setPaused(false);
+            }
+            if (videoView != null) {
+                if (!wasPlaying) userPaused = true;
+                seekWithRetry(pos, 0);
+            }
+        } else {
+            bgHandoff = false;
+        }
+    }
+    @Override protected void onDestroy() {
+        saveCurrentPosition();
+        stopNativePlayer();
+        destroyWebView();
+        thumbPool.shutdownNow();
+        super.onDestroy();
+    }
+}
