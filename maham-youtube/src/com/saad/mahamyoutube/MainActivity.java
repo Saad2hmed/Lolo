@@ -2096,7 +2096,7 @@ public class MainActivity extends Activity {
             empty.setPadding(0, dp(40), 0, dp(40));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 6.6", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 6.7", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -2188,7 +2188,7 @@ public class MainActivity extends Activity {
             card.setOnClickListener(v -> { filter = 0; scrollYPlaylist = 0; showPlaylist(p); });
             col.addView(card);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 6.6", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 6.7", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 3));
     }
@@ -2424,9 +2424,7 @@ public class MainActivity extends Activity {
         look.addView(accentRow);
         col.addView(look);
 
-        // goal card (same designed card as home)
-        col.addView(goalCard());
-
+        // v6.7: daily goal status lives only on home, not duplicated in settings
         // notifications card with switches
         LinearLayout notif = designedCard();
         notif.addView(cardHeader("bell","التنبيهات","تحكم في كل تنبيه لوحده"));
@@ -2500,8 +2498,7 @@ public class MainActivity extends Activity {
                 }));
         col.addView(data);
 
-        col.addView(achievementsCard());
-
+        // v6.7: achievements live only in التقدم (showStats), not duplicated here
         // share + sign-in card
         LinearLayout share = designedCard();
         share.addView(cardHeader("share","شارك تقدمك وحسابك",""));
@@ -2516,7 +2513,7 @@ public class MainActivity extends Activity {
 
         LinearLayout aboutCard = designedCard();
         aboutCard.addView(cardHeader("list","عن التطبيق",
-                "مهام يوتيوب · نسخة 6.6"));
+                "مهام يوتيوب · نسخة 6.7"));
         aboutCard.addView(statRow("list","قوائمك", playlists.size() + " قائمة"));
         aboutCard.addView(divider());
         aboutCard.addView(statRow("play","فيديوهاتك", total + " فيديو"));
@@ -2613,7 +2610,7 @@ public class MainActivity extends Activity {
             });
             col.addView(card);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 6.6", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 6.7", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
@@ -3121,7 +3118,7 @@ public class MainActivity extends Activity {
         }
         col.addView(goalCard());
         col.addView(watchTimeCard());
-        col.addView(challengeCard());
+        // v6.7: weekly challenge lives only in التقدم (showStats), not duplicated on home
         col.addView(nearlyFinishedCard());
         col.addView(smartPlanCard());
         LinearLayout reviewBtn = iconTextButton("cards",
@@ -3136,7 +3133,7 @@ public class MainActivity extends Activity {
         refreshBtn.setOnClickListener(v -> refreshPlaylistsFromYouTube());
         col.addView(refreshBtn);
 
-        TextView verHome = tv("نسخة 6.6", 12, MUTED, false);
+        TextView verHome = tv("نسخة 6.7", 12, MUTED, false);
         verHome.setGravity(Gravity.CENTER);
         verHome.setPadding(0, dp(6), 0, dp(6));
         col.addView(verHome);
@@ -3319,7 +3316,7 @@ public class MainActivity extends Activity {
         };
         refresh[0].run();
 
-        TextView verPl = tv("مهام يوتيوب · نسخة 6.6", 12, MUTED, false);
+        TextView verPl = tv("مهام يوتيوب · نسخة 6.7", 12, MUTED, false);
         verPl.setGravity(Gravity.CENTER);
         verPl.setPadding(0, dp(6), 0, dp(6));
         col.addView(verPl);
@@ -7438,7 +7435,7 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         heroTexts.setPadding(dp(14), 0, 0, 0);
         heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
-        heroTexts.addView(tv("مهام يوتيوب · نسخة 6.6", 13, MUTED, false));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 6.7", 13, MUTED, false));
         hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
