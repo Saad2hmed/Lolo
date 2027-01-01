@@ -24,6 +24,9 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.Path;
+import android.graphics.Outline;
+import android.view.ViewOutlineProvider;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -637,13 +640,40 @@ public class MainActivity extends Activity {
             +(n>=5?"✓ كسبت تحدي الأسبوع، برافو عليك!":"خلصت "+n+" من 5 · فاضل لك "+(5-n))
             +" · بيتصفر كل يوم اتنين";
     }
-    TextView challengeCard(){
-        TextView card=tv(challengeText(),16,TEXT,true);
-        card.setPadding(dp(18),dp(16),dp(18),dp(16));
-        card.setBackground(rounded(CARD,GOLD,1,20));
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin=dp(18); card.setLayoutParams(lp);
+    LinearLayout challengeCard(){
+        int n=challengeDone();
+        LinearLayout card=designedCard();
+        card.addView(cardHeader("target","تحدي الأسبوع",
+            n>=5?"كسبت تحدي الأسبوع، برافو عليك!":"خلّص 5 فيديوهات · بيتصفر كل يوم اتنين"));
+        LinearLayout dots=new LinearLayout(this);
+        dots.setOrientation(LinearLayout.HORIZONTAL);
+        dots.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        dots.setGravity(Gravity.CENTER_VERTICAL);
+        dots.setPadding(0,dp(6),0,dp(4));
+        for(int i=0;i<5;i++){
+            FrameLayout dot=iconBadge(i<n?"check":"play",44,22,
+                i<n?ON_GOLD:MUTED, i<n?GOLD:CHIP_BG,999);
+            if(i<n) dot.setBackground(goldGradient(999));
+            LinearLayout.LayoutParams dLp=new LinearLayout.LayoutParams(dp(44),dp(44));
+            if(i>0) dLp.setMarginStart(dp(10));
+            dot.setLayoutParams(dLp); dots.addView(dot);
+        }
+        TextView cnt=tv(n+" / 5",18,GOLD,true);
+        LinearLayout.LayoutParams cLp=new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+        cLp.setMarginStart(dp(14)); cnt.setLayoutParams(cLp); dots.addView(cnt);
+        card.addView(dots);
+        TextView sub=tv(n>=5?"خلصت التحدي كله الأسبوع ده":"خلصت "+n+" من 5 · فاضل لك "+(5-n),14.5f,MUTED,false);
+        sub.setPadding(0,dp(6),0,0); card.addView(sub);
+        return card;
+    }
+    LinearLayout goalCard(){
+        LinearLayout card=designedCard();
+        card.addView(cardHeader("target","هدفك اليومي","فيديو واحد في اليوم"));
+        card.addView(statRow(goalDoneToday()?"check":"play","حالة النهاردة",
+            goalDoneToday()?"خلصت هدفك، برافو":"لسه ما خلصتش"));
+        card.addView(divider());
+        card.addView(statRow("flame","سلسلة أيامك",displayStreak()+" يوم"));
         return card;
     }
 
@@ -657,13 +687,17 @@ public class MainActivity extends Activity {
         if (m > 0) return "⏱  وقت مشاهدتك الكلي: " + m + " دقيقة";
         return "⏱  وقت مشاهدتك الكلي: أقل من دقيقة لحد دلوقتي";
     }
-    TextView watchTimeCard() {
-        TextView card = tv(watchTimeText(), 16, TEXT, true);
-        card.setPadding(dp(18), dp(16), dp(18), dp(16));
-        card.setBackground(rounded(CARD_NEXT, BORDER, 1, 24));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(18); card.setLayoutParams(lp);
+    String watchTimeValue() {
+        long mins = totalWatchMs() / 60000;
+        long h = mins / 60, m = mins % 60;
+        if (h > 0) return h + " ساعة و" + m + " دقيقة";
+        if (m > 0) return m + " دقيقة";
+        return "أقل من دقيقة";
+    }
+    LinearLayout watchTimeCard() {
+        LinearLayout card = designedCard();
+        card.addView(cardHeader("clock","وقت مشاهدتك الكلي","من أول ما بدأت لحد دلوقتي"));
+        card.addView(statRow("clock","الوقت الكلي",watchTimeValue()));
         return card;
     }
     // ---------- v6.1: monthly report ----------
@@ -722,15 +756,17 @@ public class MainActivity extends Activity {
                 + "· " + watchTimeText();
     }
     LinearLayout monthlyReportCard() {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        card.setBackground(rounded(CARD_NEXT, BORDER, 1, 24));
-        card.setPadding(dp(18), dp(16), dp(18), dp(16));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(18); card.setLayoutParams(lp);
-        card.addView(tv(monthlyReportText(), 16, TEXT, true));
+        LinearLayout card = designedCard();
+        card.addView(cardHeader("calendar","تقريرك الشهري",monthNameAr()));
+        card.addView(statRow("play","فيديوهات خلصتها الشهر ده",""+finishedThisMonth()));
+        card.addView(divider());
+        card.addView(statRow("clock","وقت مشاهدتك الشهر ده",monthlyWatchText()));
+        card.addView(divider());
+        card.addView(statRow("flame","سلسلة أيامك الحالية",displayStreak()+" يوم"));
+        card.addView(divider());
+        card.addView(statRow("trophy","أحسن قائمة",bestPlaylistThisMonth()));
+        card.addView(divider());
+        card.addView(statRow("chart","وقت مشاهدتك الكلي",watchTimeValue()));
         Button shareTxt = goldButton("شارك التقرير الشهري كنص");
         LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
@@ -772,25 +808,45 @@ public class MainActivity extends Activity {
         return out;
     }
     LinearLayout achievementsCard() {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        card.setBackground(rounded(CARD_NEXT, BORDER, 1, 24));
-        card.setPadding(dp(18), dp(16), dp(18), dp(16));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(18); card.setLayoutParams(lp);
-        card.addView(tv("🏅  إنجازاتك وشاراتك", 20, GOLD, true));
+        LinearLayout card = designedCard();
+        card.addView(cardHeader("trophy","إنجازاتك وشاراتك","شارات كسبتها لحد دلوقتي"));
         java.util.List<String[]> ach = achievements();
         if (ach.isEmpty()) {
             TextView e = tv("لسه مفيش شارات. كمّل قائمة أو حافظ على سلسلة أيامك وهتظهر هنا.",
                     15, MUTED, false);
             e.setPadding(0, dp(8), 0, 0); card.addView(e);
         } else {
+            HorizontalScrollView hsv = new HorizontalScrollView(this);
+            hsv.setHorizontalScrollBarEnabled(false);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            row.setPadding(0, dp(8), 0, dp(4));
             for (String[] a : ach) {
-                TextView t = tv(a[0] + "  " + a[1] + "\n" + a[2], 16, TEXT, true);
-                t.setPadding(0, dp(10), 0, 0); card.addView(t);
+                String icon = a[0].contains("🏆") ? "trophy"
+                        : a[0].contains("🔥") ? "flame"
+                        : a[0].contains("🎯") ? "target" : "star";
+                LinearLayout badge = new LinearLayout(this);
+                badge.setOrientation(LinearLayout.VERTICAL);
+                badge.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                badge.setGravity(Gravity.CENTER_HORIZONTAL);
+                badge.setBackground(rounded(CHIP_BG, GOLD, 1, 20));
+                badge.setPadding(dp(14), dp(14), dp(14), dp(14));
+                LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(148),
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                bLp.setMarginEnd(dp(12)); badge.setLayoutParams(bLp);
+                FrameLayout circ = iconBadge(icon, 58, 30, ON_GOLD, GOLD, 999);
+                circ.setBackground(goldGradient(999));
+                badge.addView(circ);
+                TextView t = tv(a[1], 15, TEXT, true);
+                t.setGravity(Gravity.CENTER); t.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+                t.setPadding(0, dp(10), 0, dp(3)); badge.addView(t);
+                TextView d = tv(a[2], 12.5f, MUTED, false);
+                d.setGravity(Gravity.CENTER); d.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+                badge.addView(d);
+                row.addView(badge);
             }
+            hsv.addView(row); card.addView(hsv);
         }
         return card;
     }
@@ -908,7 +964,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(18); card.setLayoutParams(lp);
-        card.addView(tv("خطة مشاهدة ذكية", 20, GOLD, true));
+        card.addView(cardHeader("target","خطة مشاهدة ذكية","اختار وقتك وهنقترح لك فيديو"));
         TextView q = tv("عندك وقت قد إيه؟", 16, TEXT, true);
         q.setPadding(0, dp(6), 0, dp(10));
         card.addView(q);
@@ -1259,17 +1315,249 @@ public class MainActivity extends Activity {
         Toast.makeText(this, "اتنسخ اللينك", Toast.LENGTH_SHORT).show();
     }
 
+
+    // ---------- v6.5 vector icons (drawn, no emoji/glyphs) ----------
+    class IconView extends View {
+        String name; int color;
+        IconView(String name, int color) { super(MainActivity.this); this.name=name; this.color=color; }
+        @Override protected void onDraw(Canvas c) {
+            super.onDraw(c);
+            float w=getWidth(), h=getHeight(), u=Math.min(w,h)/24f;
+            float ox=(w-24*u)/2f, oy=(h-24*u)/2f;
+            Paint pt=new Paint(Paint.ANTI_ALIAS_FLAG);
+            pt.setColor(color); pt.setStyle(Paint.Style.STROKE);
+            pt.setStrokeWidth(1.9f*u); pt.setStrokeCap(Paint.Cap.ROUND); pt.setStrokeJoin(Paint.Join.ROUND);
+            Paint fill=new Paint(Paint.ANTI_ALIAS_FLAG); fill.setColor(color); fill.setStyle(Paint.Style.FILL);
+            Path path=new Path();
+            java.util.function.BiFunction<Float,Float,Float> X=(a,b)->ox+a*u;
+            // helper via arrays: use direct coords below
+            switch(name){
+                case "search":
+                    c.drawCircle(ox+10.5f*u,oy+10.5f*u,6.2f*u,pt);
+                    c.drawLine(ox+15.2f*u,oy+15.2f*u,ox+20.5f*u,oy+20.5f*u,pt); break;
+                case "bell":
+                    path.moveTo(ox+12*u,oy+3.5f*u);
+                    path.cubicTo(ox+8.5f*u,oy+3.5f*u,ox+6.5f*u,oy+6*u,ox+6.5f*u,oy+10*u);
+                    path.cubicTo(ox+6.5f*u,oy+14*u,ox+5*u,oy+16*u,ox+4*u,oy+17.5f*u);
+                    path.lineTo(ox+20*u,oy+17.5f*u);
+                    path.cubicTo(ox+19*u,oy+16*u,ox+17.5f*u,oy+14*u,ox+17.5f*u,oy+10*u);
+                    path.cubicTo(ox+17.5f*u,oy+6*u,ox+15.5f*u,oy+3.5f*u,ox+12*u,oy+3.5f*u);
+                    c.drawPath(path,pt);
+                    c.drawArc(new RectF(ox+9.8f*u,oy+18.6f*u,ox+14.2f*u,oy+22*u),0,180,false,pt); break;
+                case "mic":
+                    c.drawRoundRect(new RectF(ox+9*u,oy+2.8f*u,ox+15*u,oy+13.5f*u),3*u,3*u,pt);
+                    path.moveTo(ox+5.5f*u,oy+11*u);
+                    path.cubicTo(ox+5.5f*u,oy+16.5f*u,ox+8.3f*u,oy+19*u,ox+12*u,oy+19*u);
+                    path.cubicTo(ox+15.7f*u,oy+19*u,ox+18.5f*u,oy+16.5f*u,ox+18.5f*u,oy+11*u);
+                    c.drawPath(path,pt);
+                    c.drawLine(ox+12*u,oy+19*u,ox+12*u,oy+21.6f*u,pt);
+                    c.drawLine(ox+8.6f*u,oy+21.6f*u,ox+15.4f*u,oy+21.6f*u,pt); break;
+                case "filter":
+                    c.drawLine(ox+4*u,oy+6.5f*u,ox+20*u,oy+6.5f*u,pt);
+                    c.drawCircle(ox+15.5f*u,oy+6.5f*u,2.3f*u,fill);
+                    c.drawLine(ox+4*u,oy+12*u,ox+20*u,oy+12*u,pt);
+                    c.drawCircle(ox+8.5f*u,oy+12*u,2.3f*u,fill);
+                    c.drawLine(ox+4*u,oy+17.5f*u,ox+20*u,oy+17.5f*u,pt);
+                    c.drawCircle(ox+13.5f*u,oy+17.5f*u,2.3f*u,fill); break;
+                case "home":
+                    path.moveTo(ox+4*u,oy+11*u); path.lineTo(ox+12*u,oy+4*u); path.lineTo(ox+20*u,oy+11*u);
+                    path.moveTo(ox+6.2f*u,oy+9.4f*u); path.lineTo(ox+6.2f*u,oy+20*u); path.lineTo(ox+17.8f*u,oy+20*u); path.lineTo(ox+17.8f*u,oy+9.4f*u);
+                    c.drawPath(path,pt); break;
+                case "list":
+                    c.drawLine(ox+8.5f*u,oy+6*u,ox+20*u,oy+6*u,pt);
+                    c.drawLine(ox+8.5f*u,oy+12*u,ox+20*u,oy+12*u,pt);
+                    c.drawLine(ox+8.5f*u,oy+18*u,ox+20*u,oy+18*u,pt);
+                    c.drawCircle(ox+4.8f*u,oy+6*u,1.15f*u,fill);
+                    c.drawCircle(ox+4.8f*u,oy+12*u,1.15f*u,fill);
+                    c.drawCircle(ox+4.8f*u,oy+18*u,1.15f*u,fill); break;
+                case "grid":
+                    c.drawRoundRect(new RectF(ox+4*u,oy+4*u,ox+10.8f*u,oy+10.8f*u),1.6f*u,1.6f*u,pt);
+                    c.drawRoundRect(new RectF(ox+13.2f*u,oy+4*u,ox+20*u,oy+10.8f*u),1.6f*u,1.6f*u,pt);
+                    c.drawRoundRect(new RectF(ox+4*u,oy+13.2f*u,ox+10.8f*u,oy+20*u),1.6f*u,1.6f*u,pt);
+                    c.drawRoundRect(new RectF(ox+13.2f*u,oy+13.2f*u,ox+20*u,oy+20*u),1.6f*u,1.6f*u,pt); break;
+                case "chart":
+                    c.drawLine(ox+4.5f*u,oy+20*u,ox+20*u,oy+20*u,pt);
+                    pt.setStrokeWidth(2.6f*u);
+                    c.drawLine(ox+8*u,oy+20*u,ox+8*u,oy+13*u,pt);
+                    c.drawLine(ox+12.5f*u,oy+20*u,ox+12.5f*u,oy+9*u,pt);
+                    c.drawLine(ox+17*u,oy+20*u,ox+17*u,oy+5.5f*u,pt); break;
+                case "gear":
+                    c.drawCircle(ox+12*u,oy+12*u,3.4f*u,pt);
+                    for(int i=0;i<8;i++){ double a=i*Math.PI/4;
+                        c.drawLine(ox+(float)(12+6.2*Math.cos(a))*u,oy+(float)(12+6.2*Math.sin(a))*u,
+                                   ox+(float)(12+8.6*Math.cos(a))*u,oy+(float)(12+8.6*Math.sin(a))*u,pt); }
+                    break;
+                case "plus":
+                    pt.setStrokeWidth(2.6f*u);
+                    c.drawLine(ox+12*u,oy+5*u,ox+12*u,oy+19*u,pt);
+                    c.drawLine(ox+5*u,oy+12*u,ox+19*u,oy+12*u,pt); break;
+                case "play":
+                    path.moveTo(ox+8*u,oy+5*u); path.lineTo(ox+19*u,oy+12*u); path.lineTo(ox+8*u,oy+19*u); path.close();
+                    c.drawPath(path,fill); break;
+                case "clock":
+                    c.drawCircle(ox+12*u,oy+12*u,8.4f*u,pt);
+                    c.drawLine(ox+12*u,oy+7.6f*u,ox+12*u,oy+12*u,pt);
+                    c.drawLine(ox+12*u,oy+12*u,ox+15.4f*u,oy+14.2f*u,pt); break;
+                case "target":
+                    c.drawCircle(ox+12*u,oy+12*u,8.4f*u,pt);
+                    c.drawCircle(ox+12*u,oy+12*u,4.8f*u,pt);
+                    c.drawCircle(ox+12*u,oy+12*u,1.4f*u,fill); break;
+                case "flame":
+                    path.moveTo(ox+12*u,oy+3*u);
+                    path.cubicTo(ox+13.5f*u,oy+7*u,ox+18*u,oy+9.5f*u,ox+18*u,oy+14.5f*u);
+                    path.cubicTo(ox+18*u,oy+18.5f*u,ox+15.4f*u,oy+21*u,ox+12*u,oy+21*u);
+                    path.cubicTo(ox+8.6f*u,oy+21*u,ox+6*u,oy+18.5f*u,ox+6*u,oy+14.8f*u);
+                    path.cubicTo(ox+6*u,oy+11.5f*u,ox+8*u,oy+9.8f*u,ox+9.4f*u,oy+7.6f*u);
+                    path.cubicTo(ox+10.2f*u,oy+9.4f*u,ox+11*u,oy+10.4f*u,ox+12*u,oy+11*u);
+                    path.cubicTo(ox+11.4f*u,oy+8*u,ox+11.5f*u,oy+5.4f*u,ox+12*u,oy+3*u);
+                    c.drawPath(path,pt); break;
+                case "trophy":
+                    path.moveTo(ox+7*u,oy+4*u); path.lineTo(ox+17*u,oy+4*u); path.lineTo(ox+17*u,oy+9.5f*u);
+                    path.cubicTo(ox+17*u,oy+13*u,ox+15*u,oy+15*u,ox+12*u,oy+15*u);
+                    path.cubicTo(ox+9*u,oy+15*u,ox+7*u,oy+13*u,ox+7*u,oy+9.5f*u); path.close();
+                    c.drawPath(path,pt);
+                    path.reset(); path.moveTo(ox+7*u,oy+5.8f*u);
+                    path.cubicTo(ox+4*u,oy+5.8f*u,ox+4*u,oy+10.5f*u,ox+7.2f*u,oy+11.2f*u);
+                    path.moveTo(ox+17*u,oy+5.8f*u);
+                    path.cubicTo(ox+20*u,oy+5.8f*u,ox+20*u,oy+10.5f*u,ox+16.8f*u,oy+11.2f*u);
+                    c.drawPath(path,pt);
+                    c.drawLine(ox+12*u,oy+15*u,ox+12*u,oy+18.4f*u,pt);
+                    c.drawLine(ox+8.4f*u,oy+20.4f*u,ox+15.6f*u,oy+20.4f*u,pt); break;
+                case "star":
+                    for(int i=0;i<10;i++){ double a=-Math.PI/2+i*Math.PI/5; float r=(i%2==0?8.6f:3.9f);
+                        float px=ox+(float)(12+r*Math.cos(a))*u, py=oy+(float)(12+r*Math.sin(a))*u;
+                        if(i==0) path.moveTo(px,py); else path.lineTo(px,py); }
+                    path.close(); c.drawPath(path,pt); break;
+                case "calendar":
+                    c.drawRoundRect(new RectF(ox+4*u,oy+5.4f*u,ox+20*u,oy+20*u),2*u,2*u,pt);
+                    c.drawLine(ox+4*u,oy+9.8f*u,ox+20*u,oy+9.8f*u,pt);
+                    c.drawLine(ox+8.2f*u,oy+3.4f*u,ox+8.2f*u,oy+7.4f*u,pt);
+                    c.drawLine(ox+15.8f*u,oy+3.4f*u,ox+15.8f*u,oy+7.4f*u,pt);
+                    c.drawCircle(ox+8.6f*u,oy+13.8f*u,1.1f*u,fill);
+                    c.drawCircle(ox+12*u,oy+13.8f*u,1.1f*u,fill);
+                    c.drawCircle(ox+15.4f*u,oy+13.8f*u,1.1f*u,fill); break;
+                case "check":
+                    path.moveTo(ox+4.6f*u,oy+12.6f*u); path.lineTo(ox+9.8f*u,oy+17.6f*u); path.lineTo(ox+19.4f*u,oy+6.4f*u);
+                    c.drawPath(path,pt); break;
+                case "arrow":
+                    c.drawLine(ox+19.5f*u,oy+12*u,ox+5.5f*u,oy+12*u,pt);
+                    path.moveTo(ox+11*u,oy+6*u); path.lineTo(ox+5.2f*u,oy+12*u); path.lineTo(ox+11*u,oy+18*u);
+                    c.drawPath(path,pt); break;
+                case "cards":
+                    c.drawRoundRect(new RectF(ox+4*u,oy+7*u,ox+16.5f*u,oy+20*u),2*u,2*u,pt);
+                    path.moveTo(ox+8*u,oy+7*u); path.lineTo(ox+8*u,oy+5.4f*u);
+                    path.cubicTo(ox+8*u,oy+4.2f*u,ox+9*u,oy+3.4f*u,ox+10.2f*u,oy+3.4f*u);
+                    path.lineTo(ox+18*u,oy+3.4f*u);
+                    path.cubicTo(ox+19.4f*u,oy+3.4f*u,ox+20.4f*u,oy+4.4f*u,ox+20.4f*u,oy+5.8f*u);
+                    path.lineTo(ox+20.4f*u,oy+14*u);
+                    c.drawPath(path,pt); break;
+                case "refresh":
+                    c.drawArc(new RectF(ox+5*u,oy+5*u,ox+19*u,oy+19*u),-40,270,false,pt);
+                    path.moveTo(ox+19.4f*u,oy+4.4f*u); path.lineTo(ox+19.2f*u,oy+9.4f*u); path.lineTo(ox+14.4f*u,oy+8.2f*u);
+                    c.drawPath(path,pt); break;
+                default:
+                    c.drawCircle(ox+12*u,oy+12*u,7*u,pt);
+            }
+        }
+    }
+    IconView iconView(String name, int sizeDp, int color) {
+        IconView v = new IconView(name, color);
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
+        return v;
+    }
+    FrameLayout iconBadge(String name, int boxDp, int iconDp, int fg, int bg, int radiusDp) {
+        FrameLayout f = new FrameLayout(this);
+        f.setBackground(rounded(bg, BORDER, 1, radiusDp));
+        f.setElevation(dp(3));
+        IconView iv = new IconView(name, fg);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(iconDp), dp(iconDp));
+        lp.gravity = Gravity.CENTER; f.addView(iv, lp);
+        f.setLayoutParams(new LinearLayout.LayoutParams(dp(boxDp), dp(boxDp)));
+        return f;
+    }
+    void clipRounded(View v, final int radiusDp) {
+        v.setClipToOutline(true);
+        v.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(radiusDp));
+            }
+        });
+    }
+    // designed stat row: icon badge + label + value
+    LinearLayout statRow(String icon, String label, String value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(7), 0, dp(7));
+        FrameLayout badge = iconBadge(icon, 40, 22, GOLD, CHIP_BG, 13);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        bLp.setMarginEnd(dp(12)); badge.setLayoutParams(bLp);
+        row.addView(badge);
+        TextView l = tv(label, 15.5f, MUTED, false);
+        row.addView(l, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView v = tv(value, 16.5f, TEXT, true);
+        v.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_END);
+        row.addView(v);
+        return row;
+    }
+    LinearLayout designedCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        card.setBackground(rounded(CARD_NEXT, BORDER, 1, 24));
+        card.setElevation(dp(5));
+        card.setPadding(dp(18), dp(16), dp(18), dp(16));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(16); card.setLayoutParams(lp);
+        return card;
+    }
+    LinearLayout cardHeader(String icon, String title, String subtitle) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout badge = iconBadge(icon, 46, 25, ON_GOLD, GOLD, 15);
+        badge.setBackground(goldGradient(15));
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(46), dp(46));
+        bLp.setMarginEnd(dp(12)); badge.setLayoutParams(bLp);
+        row.addView(badge);
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        texts.addView(tv(title, 19, TEXT, true));
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView sub = tv(subtitle, 13.5f, MUTED, false);
+            sub.setPadding(0, dp(2), 0, 0); texts.addView(sub);
+        }
+        row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8); row.setLayoutParams(lp);
+        return row;
+    }
+    View divider() {
+        View d = new View(this);
+        d.setBackgroundColor(BORDER);
+        d.setAlpha(0.35f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
+        lp.setMarginStart(dp(52)); d.setLayoutParams(lp);
+        return d;
+    }
+
     // ---------- progress ring ----------
     class RingView extends View {
         int percent;
         RingView(int percent) { super(MainActivity.this); this.percent = percent; }
         @Override protected void onDraw(Canvas c) {
             super.onDraw(c);
-            float stroke = dp(6);
+            float stroke = dp(10);
             RectF rect = new RectF(stroke, stroke, getWidth() - stroke, getHeight() - stroke);
             Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
             track.setStyle(Paint.Style.STROKE); track.setStrokeWidth(stroke);
-            track.setColor(BORDER);
+            track.setColor(Color.argb(90, Color.red(GOLD), Color.green(GOLD), Color.blue(GOLD)));
             c.drawArc(rect, 0, 360, false, track);
             Paint arc = new Paint(Paint.ANTI_ALIAS_FLAG);
             arc.setStyle(Paint.Style.STROKE); arc.setStrokeWidth(stroke);
@@ -1362,40 +1650,41 @@ public class MainActivity extends Activity {
         nav.setBackground(rounded(CARD, BORDER, 1, 28));
         nav.setPadding(dp(8), dp(8), dp(8), dp(8));
         nav.setElevation(dp(16));
-        String[] icons = {"⌂", "☰", "+", "▦", "⚙"};
+        String[] icons = {"home", "list", "plus", "chart", "gear"};
         String[] labels = {"الرئيسية", "قوائمي", "", "التقدم", "الإعدادات"};
         for (int i = 0; i < 5; i++) {
             final int idx = i;
-            LinearLayout item = new LinearLayout(this);
-            item.setOrientation(LinearLayout.VERTICAL);
+            FrameLayout item = new FrameLayout(this);
             item.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-            item.setGravity(Gravity.CENTER);
-            item.setPadding(dp(4), dp(5), dp(4), dp(5));
             if (i == 2) {
-                TextView plus = tv("+", 30, ON_GOLD, true);
-                plus.setGravity(Gravity.CENTER);
+                FrameLayout plus = new FrameLayout(this);
                 plus.setBackground(goldGradient(999));
                 plus.setElevation(dp(10));
-                item.addView(plus, new LinearLayout.LayoutParams(dp(56), dp(56)));
+                IconView piv = new IconView("plus", ON_GOLD);
+                FrameLayout.LayoutParams pivLp = new FrameLayout.LayoutParams(dp(30), dp(30));
+                pivLp.gravity = Gravity.CENTER; plus.addView(piv, pivLp);
+                FrameLayout.LayoutParams plusLp = new FrameLayout.LayoutParams(dp(58), dp(58));
+                plusLp.gravity = Gravity.CENTER; item.addView(plus, plusLp);
             } else {
-                if (active == i) item.setBackground(rounded(NAV_ACTIVE, GOLD, 1, 20));
-                TextView ic = tv(icons[i], 24, active == i ? GOLD : MUTED, true);
-                ic.setGravity(Gravity.CENTER);
-                ic.setIncludeFontPadding(false);
-                item.addView(ic, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(30)));
+                LinearLayout inner = new LinearLayout(this);
+                inner.setOrientation(LinearLayout.VERTICAL);
+                inner.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                inner.setGravity(Gravity.CENTER);
+                inner.setPadding(dp(2), dp(7), dp(2), dp(7));
+                if (active == i) inner.setBackground(rounded(NAV_ACTIVE, GOLD, 1, 20));
+                IconView ic = new IconView(icons[i], active == i ? GOLD : MUTED);
+                LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(27), dp(27));
+                icLp.gravity = Gravity.CENTER_HORIZONTAL; inner.addView(ic, icLp);
                 TextView lb = tv(labels[i], 12.5f, active == i ? GOLD : MUTED, active == i);
                 lb.setGravity(Gravity.CENTER);
+                lb.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
                 lb.setIncludeFontPadding(false);
-                item.addView(lb, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(20)));
-                if (active == i) {
-                    TextView dot = tv("•", 14, GOLD, true);
-                    dot.setGravity(Gravity.CENTER);
-                    dot.setIncludeFontPadding(false);
-                    item.addView(dot, new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, dp(10)));
-                }
+                lb.setPadding(0, dp(3), 0, 0);
+                inner.addView(lb, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                FrameLayout.LayoutParams inLp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(64));
+                inLp.gravity = Gravity.CENTER; item.addView(inner, inLp);
             }
             item.setOnClickListener(v -> {
                 if (idx == 0 || idx == 1) showHome();
@@ -1403,8 +1692,7 @@ public class MainActivity extends Activity {
                 else if (idx == 3) showStats();
                 else showSettings();
             });
-            nav.addView(item, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            nav.addView(item, new LinearLayout.LayoutParams(0, dp(68), 1f));
         }
         navWrap.addView(nav, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1504,7 +1792,7 @@ public class MainActivity extends Activity {
             empty.setPadding(0, dp(40), 0, dp(40));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 6.4", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 6.5", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -1533,47 +1821,70 @@ public class MainActivity extends Activity {
             try { if (Integer.parseInt(d.trim()) >= weekAgo) watchWeek++; }
             catch (Exception ignored) {}
         }
-        TextView summary = tv("آخر 7 أيام:\n"
-                + "· فيديوهات خلصتها: " + finishedWeek + "\n"
-                + "· أيام مشاهدة: " + watchWeek + " (المجموع " + watchTotal + " يوم)\n"
-                + "· سلسلة أيامك الحالية: " + displayStreak() + " يوم\n"
-                + "· " + watchTimeText(),
-                17, TEXT, true);
-        summary.setPadding(dp(18), dp(16), dp(18), dp(16));
-        summary.setBackground(rounded(CARD_NEXT, BORDER, 1, 24));
-        LinearLayout.LayoutParams sumLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sumLp.bottomMargin = dp(20); summary.setLayoutParams(sumLp);
+        LinearLayout summary = designedCard();
+        summary.addView(cardHeader("chart","آخر 7 أيام","نشاطك الأسبوع ده"));
+        summary.addView(statRow("play","فيديوهات خلصتها",""+finishedWeek));
+        summary.addView(divider());
+        summary.addView(statRow("calendar","أيام مشاهدة",watchWeek+" (المجموع "+watchTotal+" يوم)"));
+        summary.addView(divider());
+        summary.addView(statRow("flame","سلسلة أيامك الحالية",displayStreak()+" يوم"));
+        summary.addView(divider());
+        summary.addView(statRow("clock","وقت مشاهدتك الكلي",watchTimeValue()));
         col.addView(summary);
         col.addView(monthlyReportCard());
         col.addView(challengeCard());
         col.addView(achievementsCard());
         TextView sec = tv("تقدم كل قائمة", 22, GOLD, true);
         sec.setPadding(0, 0, 0, dp(14)); col.addView(sec);
-        for (Playlist p : playlists) {
+        for (final Playlist p : playlists) {
             int d = doneCount(p), t = p.videos.size();
+            int pct = t == 0 ? 0 : d * 100 / t;
             LinearLayout card = new LinearLayout(this);
-            card.setOrientation(LinearLayout.VERTICAL);
+            card.setOrientation(LinearLayout.HORIZONTAL);
             card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-            card.setBackground(rounded(CARD, BORDER, 1, 18));
-            card.setPadding(dp(16), dp(14), dp(16), dp(14));
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setBackground(rounded(CARD, BORDER, 1, 20));
+            card.setElevation(dp(4));
+            card.setForeground(ripple());
+            card.setPadding(dp(12), dp(12), dp(12), dp(12));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.bottomMargin = dp(12); card.setLayoutParams(lp);
-            card.addView(tv(p.title + "  ·  " + d + "/" + t
-                    + " (" + (t == 0 ? 0 : d * 100 / t) + "%)", 16, TEXT, true));
+            ImageView thumb = new ImageView(this);
+            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            clipRounded(thumb, 14);
+            if (!p.videos.isEmpty()) loadThumb(thumb, p.videos.get(0).ytId);
+            LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(dp(92), dp(64));
+            thLp.setMarginEnd(dp(14)); card.addView(thumb, thLp);
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            texts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            LinearLayout nameRow = new LinearLayout(this);
+            nameRow.setOrientation(LinearLayout.HORIZONTAL);
+            nameRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            nameRow.setGravity(Gravity.CENTER_VERTICAL);
+            TextView name = tv(p.title, 16.5f, TEXT, true);
+            name.setMaxLines(1); name.setEllipsize(TextUtils.TruncateAt.END);
+            nameRow.addView(name, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView pctTv = tv(pct + "%", 16, GOLD, true);
+            nameRow.addView(pctTv);
+            texts.addView(nameRow);
+            TextView cnt = tv(d + " / " + t + " فيديو", 13.5f, MUTED, false);
+            cnt.setPadding(0, dp(3), 0, dp(8)); texts.addView(cnt);
             ProgressBar bar = new ProgressBar(this, null,
                     android.R.attr.progressBarStyleHorizontal);
             bar.setMax(Math.max(t, 1)); bar.setProgress(d);
             bar.getProgressDrawable().setColorFilter(GOLD,
                     android.graphics.PorterDuff.Mode.SRC_IN);
-            LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
-            barLp.topMargin = dp(10);
-            card.addView(bar, barLp);
+            texts.addView(bar, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(8)));
+            card.addView(texts, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            card.setOnClickListener(v -> { filter = 0; scrollYPlaylist = 0; showPlaylist(p); });
             col.addView(card);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 6.4", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 6.5", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 3));
     }
@@ -1922,7 +2233,7 @@ public class MainActivity extends Activity {
         TextView about = tv("عن التطبيق", 20, GOLD, true);
         about.setPadding(0, 0, 0, dp(10));
         col.addView(about);
-        TextView aboutTxt = tv("مهام يوتيوب · نسخة 6.4\n"
+        TextView aboutTxt = tv("مهام يوتيوب · نسخة 6.5\n"
                 + playlists.size() + " قوائم · " + total + " فيديو · خلصت " + done + "\n"
                 + "علاماتك ومواضعك محفوظة على موبايلك.", 15, MUTED, false);
         aboutTxt.setPadding(dp(16), dp(16), dp(16), dp(16));
@@ -1948,15 +2259,17 @@ public class MainActivity extends Activity {
         c.setOrientation(LinearLayout.VERTICAL);
         c.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         c.setGravity(Gravity.CENTER);
-        TextView ic = tv(icon, 20, GOLD, true);
-        ic.setGravity(Gravity.CENTER); ic.setIncludeFontPadding(false);
-        c.addView(ic);
+        IconView ic = new IconView(icon, GOLD);
+        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(24), dp(24));
+        icLp.gravity = Gravity.CENTER_HORIZONTAL; c.addView(ic, icLp);
         TextView v = tv(value, 19, TEXT, true);
-        v.setGravity(Gravity.CENTER); v.setIncludeFontPadding(false);
+        v.setGravity(Gravity.CENTER); v.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        v.setIncludeFontPadding(false);
         v.setPadding(0, dp(4), 0, dp(2));
         c.addView(v);
         TextView l = tv(label, 12, MUTED, false);
-        l.setGravity(Gravity.CENTER); l.setIncludeFontPadding(false);
+        l.setGravity(Gravity.CENTER); l.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        l.setIncludeFontPadding(false);
         c.addView(l);
         return c;
     }
@@ -1979,8 +2292,11 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams greetLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         greetLp.bottomMargin = dp(16); greet.setLayoutParams(greetLp);
-        TextView avatar = tv("س", 24, ON_GOLD, true);
+        TextView avatar = tv("س", 25, ON_GOLD, true);
         avatar.setGravity(Gravity.CENTER);
+        avatar.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        avatar.setIncludeFontPadding(false);
+        avatar.setPadding(0, 0, 0, dp(3));
         avatar.setBackground(goldGradient(999));
         avatar.setElevation(dp(6));
         LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(dp(54), dp(54));
@@ -1996,11 +2312,12 @@ public class MainActivity extends Activity {
         greetTexts.addView(greetSub);
         greet.addView(greetTexts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView bellBtn = iconCircle("🔔", 46);
+        FrameLayout bellBtn = iconBadge("bell", 48, 25, GOLD, CARD, 999);
+        LinearLayout.LayoutParams bellLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+        bellLp.setMarginEnd(dp(10)); bellBtn.setLayoutParams(bellLp);
         bellBtn.setOnClickListener(v -> showSettings());
         greet.addView(bellBtn);
-        TextView searchBtn = iconCircle("⌕", 46);
-        searchBtn.setTextSize(26);
+        FrameLayout searchBtn = iconBadge("search", 48, 25, GOLD, CARD, 999);
         searchBtn.setOnClickListener(v -> {
             if (homeSearch != null) { homeSearch.requestFocus(); }
         });
@@ -2029,11 +2346,11 @@ public class MainActivity extends Activity {
         LinearLayout stats = new LinearLayout(this);
         stats.setOrientation(LinearLayout.HORIZONTAL);
         stats.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        stats.addView(statCol("☰", "" + playlists.size(), "قائمة تشغيل"),
+        stats.addView(statCol("list", "" + playlists.size(), "قائمة تشغيل"),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        stats.addView(statCol("▶", "" + done, "فيديو خلصته"),
+        stats.addView(statCol("play", "" + done, "فيديو خلصته"),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        stats.addView(statCol("◷", String.format(Locale.US, "%d:%02d",
+        stats.addView(statCol("clock", String.format(Locale.US, "%d:%02d",
                 remainAll / 3600, (remainAll % 3600) / 60), "ساعة متبقية"),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         progTexts.addView(stats);
@@ -2053,7 +2370,8 @@ public class MainActivity extends Activity {
         search.setHintTextColor(MUTED);
         search.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         search.setBackground(rounded(CARD, BORDER, 1, 18));
-        search.setPadding(dp(18), dp(14), dp(18), dp(14));
+        search.setPadding(dp(18), dp(15), dp(18), dp(15));
+        search.setSingleLine(true);
         homeSearch = search;
         LinearLayout searchRow = new LinearLayout(this);
         searchRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -2061,14 +2379,13 @@ public class MainActivity extends Activity {
         searchRow.setGravity(Gravity.CENTER_VERTICAL);
         searchRow.addView(search, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button micBtn = goldButton("🎤");
-        micBtn.setTextSize(18);
+        FrameLayout micBtn = iconBadge("mic", 54, 27, ON_GOLD, GOLD, 18);
+        micBtn.setBackground(goldGradient(18));
         LinearLayout.LayoutParams micLp = new LinearLayout.LayoutParams(dp(54), dp(54));
         micLp.setMarginStart(dp(10)); micBtn.setLayoutParams(micLp);
         micBtn.setOnClickListener(v -> startVoiceSearch());
         searchRow.addView(micBtn);
-        Button filterBtn = chipButton("⫯");
-        filterBtn.setTextSize(20);
+        FrameLayout filterBtn = iconBadge("filter", 54, 27, GOLD, CARD, 18);
         LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(dp(54), dp(54));
         fLp.setMarginStart(dp(10)); filterBtn.setLayoutParams(fLp);
         filterBtn.setOnClickListener(v -> {
@@ -2173,24 +2490,27 @@ public class MainActivity extends Activity {
                 card.setBackground(rounded(CARD, BORDER, 1, 24));
                 card.setElevation(dp(8));
                 card.setForeground(ripple());
-                card.setPadding(dp(12), dp(12), dp(12), dp(12));
+                card.setPadding(dp(10), dp(10), dp(10), dp(10));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.bottomMargin = dp(16); card.setLayoutParams(lp);
+                lp.bottomMargin = dp(14); card.setLayoutParams(lp);
 
                 // thumbnail (right in RTL) with play overlay + duration
                 FrameLayout thumbWrap = new FrameLayout(this);
-                LinearLayout.LayoutParams twLp = new LinearLayout.LayoutParams(dp(148), dp(126));
+                LinearLayout.LayoutParams twLp = new LinearLayout.LayoutParams(dp(138), dp(118));
                 twLp.setMarginEnd(dp(14)); thumbWrap.setLayoutParams(twLp);
                 ImageView thumb = new ImageView(this);
                 thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                clipRounded(thumbWrap, 16);
                 if (!p.videos.isEmpty()) loadThumb(thumb, p.videos.get(0).ytId);
                 thumbWrap.addView(thumb, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                TextView play = tv("▶", 20, ON_GOLD, true);
-                play.setGravity(Gravity.CENTER);
+                FrameLayout play = new FrameLayout(this);
                 play.setBackground(goldGradient(999));
                 play.setElevation(dp(6));
+                IconView playIc = new IconView("play", ON_GOLD);
+                FrameLayout.LayoutParams playIcLp = new FrameLayout.LayoutParams(dp(22), dp(22));
+                playIcLp.gravity = Gravity.CENTER; play.addView(playIc, playIcLp);
                 FrameLayout.LayoutParams playLp = new FrameLayout.LayoutParams(dp(44), dp(44));
                 playLp.gravity = Gravity.CENTER;
                 thumbWrap.addView(play, playLp);
@@ -2208,11 +2528,11 @@ public class MainActivity extends Activity {
                 LinearLayout texts = new LinearLayout(this);
                 texts.setOrientation(LinearLayout.VERTICAL);
                 texts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-                TextView title = tv(p.title, 19, TEXT, true);
+                TextView title = tv(p.title, 18, TEXT, true);
                 title.setMaxLines(2); title.setEllipsize(TextUtils.TruncateAt.END);
                 texts.addView(title);
                 TextView chan = tv("▶  YouTube", 13, GOLD, false);
-                chan.setPadding(0, dp(4), 0, dp(2));
+                chan.setPadding(0, dp(3), 0, dp(1));
                 texts.addView(chan);
                 texts.addView(tv(t + " فيديو • تم إنجاز " + d, 14, MUTED, false));
                 ProgressBar bar2 = new ProgressBar(this, null,
@@ -2222,7 +2542,7 @@ public class MainActivity extends Activity {
                         android.graphics.PorterDuff.Mode.SRC_IN);
                 LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, dp(8));
-                barLp.topMargin = dp(10); barLp.bottomMargin = dp(4);
+                barLp.topMargin = dp(8); barLp.bottomMargin = dp(3);
                 texts.addView(bar2, barLp);
                 LinearLayout pctRow = new LinearLayout(this);
                 pctRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -2236,19 +2556,22 @@ public class MainActivity extends Activity {
                 bottomRow.setOrientation(LinearLayout.HORIZONTAL);
                 bottomRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
                 bottomRow.setGravity(Gravity.CENTER_VERTICAL);
-                bottomRow.setPadding(0, dp(8), 0, 0);
+                bottomRow.setPadding(0, dp(7), 0, 0);
                 String status = t > 0 && d == t ? "✓ مكتملة"
                         : d > 0 ? "● قيد التنفيذ · متبقي " + (t - d) + " فيديو"
                         : "لسه ما بدأتش";
                 TextView statusChip = tv(status, 12.5f, GOLD, true);
                 statusChip.setPadding(dp(12), dp(5), dp(12), dp(5));
                 statusChip.setBackground(rounded(CHIP_BG, BORDER, 1, 999));
-                bottomRow.addView(statusChip, new LinearLayout.LayoutParams(0,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                TextView arrow = tv("←", 18, GOLD, true);
-                arrow.setGravity(Gravity.CENTER);
-                arrow.setBackground(rounded(CARD_NEXT, BORDER, 1, 999));
-                bottomRow.addView(arrow, new LinearLayout.LayoutParams(dp(38), dp(38)));
+                statusChip.setGravity(Gravity.CENTER);
+                statusChip.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+                statusChip.setIncludeFontPadding(false);
+                bottomRow.addView(statusChip, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                View spacer = new View(this);
+                bottomRow.addView(spacer, new LinearLayout.LayoutParams(0, dp(1), 1f));
+                FrameLayout arrow = iconBadge("arrow", 36, 20, GOLD, CARD_NEXT, 999);
+                bottomRow.addView(arrow, new LinearLayout.LayoutParams(dp(36), dp(36)));
                 texts.addView(bottomRow);
                 card.addView(texts, new LinearLayout.LayoutParams(0,
                         ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -2309,6 +2632,7 @@ public class MainActivity extends Activity {
                 mlp.setMarginEnd(dp(12)); mini.setLayoutParams(mlp);
                 ImageView thumb = new ImageView(this);
                 thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                clipRounded(thumb, 12);
                 loadThumb(thumb, v.ytId);
                 mini.addView(thumb, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, dp(100)));
@@ -2334,13 +2658,7 @@ public class MainActivity extends Activity {
             hsvLp.bottomMargin = dp(20);
             col.addView(hsv, hsvLp);
         }
-        TextView goalCard = tv(goalText(), 16, TEXT, true);
-        goalCard.setPadding(dp(18), dp(16), dp(18), dp(16));
-        goalCard.setBackground(rounded(CARD_NEXT, BORDER, 1, 24));
-        LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        gLp.bottomMargin = dp(18); goalCard.setLayoutParams(gLp);
-        col.addView(goalCard);
+        col.addView(goalCard());
         col.addView(watchTimeCard());
         col.addView(challengeCard());
         col.addView(nearlyFinishedCard());
@@ -2364,7 +2682,7 @@ public class MainActivity extends Activity {
         refreshBtn.setOnClickListener(v -> refreshPlaylistsFromYouTube());
         col.addView(refreshBtn);
 
-        TextView verHome = tv("نسخة 6.4", 12, MUTED, false);
+        TextView verHome = tv("نسخة 6.5", 12, MUTED, false);
         verHome.setGravity(Gravity.CENTER);
         verHome.setPadding(0, dp(6), 0, dp(6));
         col.addView(verHome);
@@ -2543,7 +2861,7 @@ public class MainActivity extends Activity {
         };
         refresh[0].run();
 
-        TextView verPl = tv("مهام يوتيوب · نسخة 6.4", 12, MUTED, false);
+        TextView verPl = tv("مهام يوتيوب · نسخة 6.5", 12, MUTED, false);
         verPl.setGravity(Gravity.CENTER);
         verPl.setPadding(0, dp(6), 0, dp(6));
         col.addView(verPl);
@@ -6659,7 +6977,7 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         heroTexts.setPadding(dp(14), 0, 0, 0);
         heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
-        heroTexts.addView(tv("مهام يوتيوب · نسخة 6.4", 13, MUTED, false));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 6.5", 13, MUTED, false));
         hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
