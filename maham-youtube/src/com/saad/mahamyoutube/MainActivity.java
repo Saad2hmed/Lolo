@@ -532,7 +532,7 @@ public class MainActivity extends Activity {
         loading.setGravity(Gravity.CENTER);
         loading.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         col.addView(loading);
-        TextView ver = tv("نسخة 7.3", 13, GOLD, true);
+        TextView ver = tv("نسخة 7.4", 13, GOLD, true);
         ver.setGravity(Gravity.CENTER);
         ver.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         ver.setPadding(0, dp(34), 0, 0);
@@ -1028,6 +1028,218 @@ public class MainActivity extends Activity {
         row.addView(note);
         card.addView(row);
         return card;
+    }
+
+    // ---------- v7.4: weekly report + watch-later ----------
+    int finishedLast7Days() {
+        int weekAgo = dayNum(System.currentTimeMillis() - 6L * 86400000L);
+        int n = 0;
+        for (Playlist pl : playlists) for (Video v : pl.videos) {
+            int da = prefs.getInt("doneat_" + pl.id + "_" + v.position, 0);
+            if (da >= weekAgo && isDone(pl, v)) n++;
+        }
+        return n;
+    }
+    int[] last7Counts() {
+        int[] counts = new int[7];
+        for (int i = 0; i < 7; i++) {
+            int dn = dayNum(System.currentTimeMillis() - (long) i * 86400000L);
+            int n = 0;
+            for (Playlist pl : playlists) for (Video v : pl.videos)
+                if (isDone(pl, v) && prefs.getInt("doneat_" + pl.id + "_" + v.position, 0) == dn) n++;
+            counts[i] = n;
+        }
+        return counts;
+    }
+    String weeklyReportText() {
+        return "تقريري الأسبوعي · مهام يوتيوب\n"
+                + "· فيديوهات خلصتها آخر 7 أيام: " + finishedLast7Days() + "\n"
+                + "· تحدي الأسبوع: " + Math.min(challengeDone(), 5) + " من 5\n"
+                + "· سلسلة أيامي: " + displayStreak() + " يوم\n"
+                + "· أحسن قائمة: " + bestPlaylistThisMonth() + "\n"
+                + "· " + watchTimeText();
+    }
+    void shareWeeklyReportImage() {
+        try {
+            int fin = finishedLast7Days();
+            int[] counts = last7Counts();
+            int max = 1; for (int c : counts) if (c > max) max = c;
+            Bitmap bmp = Bitmap.createBitmap(1080, 1350, Bitmap.Config.ARGB_8888);
+            Canvas cv = new Canvas(bmp);
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            paint.setColor(Color.parseColor("#120905")); cv.drawRect(0, 0, 1080, 1350, paint);
+            paint.setColor(Color.parseColor("#2B1D14"));
+            cv.drawRoundRect(new RectF(50, 50, 1030, 1300), 48, 48, paint);
+            paint.setColor(Color.parseColor("#D4AF37"));
+            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(5);
+            cv.drawRoundRect(new RectF(50, 50, 1030, 1300), 48, 48, paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTypeface(Typeface.DEFAULT_BOLD);
+            paint.setTextSize(76); paint.setColor(Color.parseColor("#D4AF37"));
+            cv.drawText("التقرير الأسبوعي", 540, 190, paint);
+            paint.setTextSize(56); paint.setColor(Color.parseColor("#F5E6C4"));
+            cv.drawText("سعد", 540, 285, paint);
+            paint.setTextSize(44); paint.setColor(Color.parseColor("#C9A86A"));
+            cv.drawText("أسبوع من الإنجاز والتقدم", 540, 355, paint);
+            paint.setTextSize(120); paint.setColor(Color.parseColor("#F5E6C4"));
+            cv.drawText("" + fin, 540, 530, paint);
+            paint.setTextSize(46); paint.setColor(Color.parseColor("#D4AF37"));
+            cv.drawText("فيديو خلصته آخر 7 أيام", 540, 600, paint);
+            paint.setTextSize(42); paint.setColor(Color.parseColor("#F5E6C4"));
+            cv.drawText("سلسلة أيامي: " + displayStreak() + " يوم · تحدي الأسبوع: "
+                    + Math.min(challengeDone(), 5) + " من 5", 540, 690, paint);
+            String[] dayNames = {"", "الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"};
+            int baseY = 1030;
+            for (int i = 0; i < 7; i++) {
+                int x = 900 - i * 120;
+                int h = 24 + (int) (210f * counts[i] / max);
+                paint.setColor(Color.parseColor(i == 0 ? "#E3B94E" : "#8C6A3A"));
+                cv.drawRoundRect(new RectF(x - 34, baseY - h, x + 34, baseY), 14, 14, paint);
+                java.util.Calendar c = java.util.Calendar.getInstance();
+                c.setTimeInMillis(System.currentTimeMillis() - (long) i * 86400000L);
+                paint.setTextSize(30); paint.setColor(Color.parseColor("#C9A86A"));
+                cv.drawText(i == 0 ? "النهاردة" : dayNames[c.get(java.util.Calendar.DAY_OF_WEEK)], x, baseY + 52, paint);
+                if (counts[i] > 0) {
+                    paint.setTextSize(34); paint.setColor(Color.parseColor("#F5E6C4"));
+                    cv.drawText("" + counts[i], x, baseY - h - 18, paint);
+                }
+            }
+            paint.setTextSize(40); paint.setColor(Color.parseColor("#D4AF37"));
+            cv.drawText("مهام يوتيوب · كمل يا بطل", 540, 1210, paint);
+            Uri uri = null;
+            if (Build.VERSION.SDK_INT >= 29) {
+                android.content.ContentValues vals = new android.content.ContentValues();
+                vals.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME,
+                        "maham-weekly-" + System.currentTimeMillis() + ".png");
+                vals.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png");
+                vals.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/MahamYouTube");
+                uri = getContentResolver().insert(
+                        android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, vals);
+                if (uri != null) {
+                    OutputStream out = getContentResolver().openOutputStream(uri);
+                    bmp.compress(Bitmap.CompressFormat.PNG, 100, out); out.close();
+                }
+            }
+            if (uri == null) {
+                Toast.makeText(this, "معرفناش نعمل صورة التقرير", Toast.LENGTH_LONG).show();
+                return;
+            }
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("image/png");
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.putExtra(Intent.EXTRA_TEXT, weeklyReportText());
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(send, "شارك تقريرك الأسبوعي فين؟"));
+        } catch (Exception e) {
+            Toast.makeText(this, "معرفناش نشارك صورة التقرير", Toast.LENGTH_LONG).show();
+        }
+    }
+    LinearLayout weeklyReportCard() {
+        LinearLayout card = designedCard();
+        card.addView(cardHeader("chart", "تقريرك الأسبوعي", "آخر 7 أيام من تقدمك"));
+        card.addView(statRow("play", "فيديوهات خلصتها", "" + finishedLast7Days()));
+        card.addView(divider());
+        card.addView(statRow("target", "تحدي الأسبوع", Math.min(challengeDone(), 5) + " من 5"));
+        card.addView(divider());
+        card.addView(statRow("flame", "سلسلة أيامك", displayStreak() + " يوم"));
+        Button shareTxt = goldButton("شارك التقرير الأسبوعي كنص");
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
+        stLp.topMargin = dp(14); shareTxt.setLayoutParams(stLp);
+        shareTxt.setOnClickListener(v -> {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_SUBJECT, "تقريري الأسبوعي · مهام يوتيوب");
+            send.putExtra(Intent.EXTRA_TEXT, weeklyReportText());
+            startActivity(Intent.createChooser(send, "شارك تقريرك الأسبوعي فين؟"));
+        });
+        card.addView(shareTxt);
+        Button shareImg = chipButton("شارك التقرير الأسبوعي كصورة");
+        LinearLayout.LayoutParams siLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
+        siLp.topMargin = dp(10); shareImg.setLayoutParams(siLp);
+        shareImg.setOnClickListener(v -> shareWeeklyReportImage());
+        card.addView(shareImg);
+        return card;
+    }
+    boolean isWatchLater(Video v) { return prefs.getBoolean("watchlater_" + v.ytId, false); }
+    void toggleWatchLater(Video v) {
+        boolean now = !isWatchLater(v);
+        prefs.edit().putBoolean("watchlater_" + v.ytId, now).apply();
+        Toast.makeText(this, now ? "اتضاف لأكمل لاحقًا" : "اتشال من أكمل لاحقًا",
+                Toast.LENGTH_SHORT).show();
+    }
+    int watchLaterCount() {
+        int n = 0;
+        for (Playlist pl : playlists) for (Video v : pl.videos) if (isWatchLater(v)) n++;
+        return n;
+    }
+    void showWatchLater() {
+        screen = 0; currentPlaylist = null; currentVideo = null;
+        LinearLayout col = column();
+        col.setPadding(dp(18), dp(20), dp(18), dp(28));
+        col.addView(heroHeader("أكمل لاحقًا",
+                "فيديوهات حطيتها على جنب عشان ترجعلها",
+                watchLaterCount() == 0 ? 0 : 100));
+        boolean any = false;
+        for (final Playlist pl : playlists) {
+            for (final Video v : pl.videos) {
+                if (!isWatchLater(v)) continue;
+                any = true;
+                LinearLayout card = designedCard();
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                FrameLayout thumbWrap = new FrameLayout(this);
+                clipRounded(thumbWrap, 14);
+                ImageView thumb = new ImageView(this);
+                thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                loadThumb(thumb, v.ytId);
+                thumbWrap.addView(thumb, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(dp(118), dp(68));
+                thLp.setMarginEnd(dp(12)); row.addView(thumbWrap, thLp);
+                LinearLayout texts = new LinearLayout(this);
+                texts.setOrientation(LinearLayout.VERTICAL);
+                texts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                TextView t = tv(v.title, 16, TEXT, true);
+                t.setMaxLines(2); t.setEllipsize(TextUtils.TruncateAt.END);
+                texts.addView(t);
+                TextView info = tv(pl.title + " · " + fmtDur(v.durationSecs), 13.5f, GOLD, false);
+                info.setPadding(0, dp(5), 0, 0); texts.addView(info);
+                row.addView(texts, new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                card.addView(row);
+                LinearLayout btns = new LinearLayout(this);
+                btns.setOrientation(LinearLayout.HORIZONTAL);
+                btns.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                bLp.topMargin = dp(12); btns.setLayoutParams(bLp);
+                Button play = goldButton("شغّله");
+                play.setOnClickListener(view -> showPlayer(pl, v));
+                btns.addView(play, new LinearLayout.LayoutParams(0, dp(46), 1f));
+                Button remove = chipButton("شيله من لاحقًا");
+                LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+                rLp.setMarginStart(dp(10)); remove.setLayoutParams(rLp);
+                remove.setOnClickListener(view -> { toggleWatchLater(v); showWatchLater(); });
+                btns.addView(remove);
+                card.addView(btns);
+                col.addView(card);
+            }
+        }
+        if (!any) {
+            TextView empty = tv("لسه مفيش حاجة في أكمل لاحقًا.\nافتح أي فيديو ودوس «أكمل لاحقًا» وهتلاقيه هنا.",
+                    16.5f, MUTED, false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(0, dp(40), 0, dp(40));
+            col.addView(empty);
+        }
+        TextView ver = tv("مهام يوتيوب · نسخة 7.4", 12, MUTED, false);
+        ver.setGravity(Gravity.CENTER); col.addView(ver);
+        setScreen(withBottomNav(scroll(col), 0));
     }
     // ---------- v6.1: monthly report ----------
     String monthKey() {
@@ -2556,7 +2768,7 @@ public class MainActivity extends Activity {
             empty.setPadding(0, dp(40), 0, dp(40));
             col.addView(empty);
         }
-        TextView ver = tv("مهام يوتيوب · نسخة 7.3", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.4", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         col.addView(ver);
         setScreen(withBottomNav(scroll(col), 1));
@@ -2762,12 +2974,13 @@ public class MainActivity extends Activity {
         col.addView(statsKpiRow(done, total));
         col.addView(overallDonutCard(done, total));
         col.addView(weeklyActivityCard());
+        col.addView(weeklyReportCard());
         col.addView(playlistBarsCard());
         col.addView(achievementsCard());
         col.addView(challengeCard());
         col.addView(summary);
         col.addView(monthlyReportCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 7.3", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.4", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER); col.addView(ver);
         setScreen(withBottomNav(scroll(col), 3));
     }
@@ -3179,7 +3392,7 @@ public class MainActivity extends Activity {
         col.addView(sectionTitleRow("sparkle", "الدعم وعن التطبيق"));
         LinearLayout aboutCard = designedCard();
         aboutCard.addView(cardHeader("list","عن التطبيق",
-                "مهام يوتيوب · نسخة 7.3"));
+                "مهام يوتيوب · نسخة 7.4"));
         aboutCard.addView(statRow("list","قوائمك", playlists.size() + " قائمة"));
         aboutCard.addView(divider());
         aboutCard.addView(statRow("play","فيديوهاتك", total + " فيديو"));
@@ -3279,7 +3492,7 @@ public class MainActivity extends Activity {
             col.addView(card);
         }
         col.addView(nearlyFinishedCard());
-        TextView ver = tv("مهام يوتيوب · نسخة 7.3", 12, MUTED, false);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.4", 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(6), 0, dp(6));
         col.addView(ver);
@@ -4146,7 +4359,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         quickLp.topMargin = dp(4); quickLp.bottomMargin = dp(14);
         quick.setLayoutParams(quickLp);
-        String[][] quickItems = {{"play","أكمل"},{"cards","مراجعة"},
+        String[][] quickItems = {{"play","أكمل"},{"clock","لاحقًا"},{"cards","مراجعة"},
                 {"plus","أضف"},{"refresh","حدّث"}};
         for (int i = 0; i < quickItems.length; i++) {
             final int qi = i;
@@ -4172,8 +4385,9 @@ public class MainActivity extends Activity {
             qb.setContentDescription(quickItems[i][1]);
             qb.setOnClickListener(v -> {
                 if (qi == 0) showContinue();
-                else if (qi == 1) { reviewIdx = 0; reviewRevealed = false; showReview(); }
-                else if (qi == 2) showAddByLink();
+                else if (qi == 1) showWatchLater();
+                else if (qi == 2) { reviewIdx = 0; reviewRevealed = false; showReview(); }
+                else if (qi == 3) showAddByLink();
                 else refreshPlaylistsFromYouTube();
             });
             LinearLayout.LayoutParams qbLp = new LinearLayout.LayoutParams(0,
@@ -4183,7 +4397,7 @@ public class MainActivity extends Activity {
         }
         col.addView(quick);
 
-        TextView verHome = tv("نسخة 7.3", 12, MUTED, false);
+        TextView verHome = tv("نسخة 7.4", 12, MUTED, false);
         verHome.setGravity(Gravity.CENTER);
         verHome.setPadding(0, dp(6), 0, dp(6));
         col.addView(verHome);
@@ -4467,7 +4681,7 @@ public class MainActivity extends Activity {
         };
         refresh[0].run();
 
-        TextView verPl = tv("مهام يوتيوب · نسخة 7.3", 12, MUTED, false);
+        TextView verPl = tv("مهام يوتيوب · نسخة 7.4", 12, MUTED, false);
         verPl.setGravity(Gravity.CENTER);
         verPl.setPadding(0, dp(6), 0, dp(6));
         col.addView(verPl);
@@ -5591,6 +5805,17 @@ public class MainActivity extends Activity {
             showPlaylist(p);
         });
         content.addView(doneBtn);
+        final Button laterBtn = chipButton(isWatchLater(v)
+                ? "\u2713 في أكمل لاحقًا" : "أكمل لاحقًا");
+        laterBtn.setTextColor(GOLD);
+        LinearLayout.LayoutParams ltLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        ltLp.topMargin = dp(10); laterBtn.setLayoutParams(ltLp);
+        laterBtn.setOnClickListener(view -> {
+            toggleWatchLater(v);
+            laterBtn.setText(isWatchLater(v) ? "\u2713 في أكمل لاحقًا" : "أكمل لاحقًا");
+        });
+        content.addView(laterBtn);
         Button gt = chipButton("افتح في GreenTuber");
         gt.setTextColor(GOLD);
         LinearLayout.LayoutParams gtLp = new LinearLayout.LayoutParams(
@@ -7075,9 +7300,220 @@ public class MainActivity extends Activity {
                 cp.ytId = "UU" + cid.substring(2);
                 cp.videos = result;
                 filter = 0; scrollYPlaylist = 0;
-                showPlaylist(cp);
+                showChannelPage(cp, cid, avatarUrl);
             });
         });
+    }
+
+
+    // ---------- v7.4: chic in-app channel page (approved mockup) ----------
+    void showChannelPage(final Playlist cp, final String cid, final String avatarUrl) {
+        screen = 1; currentPlaylist = cp; currentVideo = null;
+        LinearLayout col = column();
+        col.setPadding(dp(18), dp(18), dp(18), dp(28));
+        // banner
+        FrameLayout banner = new FrameLayout(this);
+        banner.setBackground(gradientHero());
+        banner.setElevation(dp(10));
+        clipRounded(banner, 26);
+        LinearLayout.LayoutParams banLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(196));
+        banLp.bottomMargin = dp(16); banner.setLayoutParams(banLp);
+        if (!cp.videos.isEmpty()) {
+            ImageView banImg = new ImageView(this);
+            banImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            banImg.setAlpha(0.92f);
+            loadThumb(banImg, cp.videos.get(0).ytId);
+            banner.addView(banImg, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        View scrim = new View(this);
+        scrim.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.argb(110, 10, 5, 2), Color.argb(25, 0, 0, 0),
+                        Color.argb(220, 26, 18, 11)}));
+        banner.addView(scrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        TextView back = tv("‹  رجوع", 15, Color.WHITE, true);
+        back.setGravity(Gravity.CENTER); back.setIncludeFontPadding(false);
+        back.setPadding(dp(16), dp(9), dp(16), dp(9));
+        back.setBackground(rounded(Color.argb(140, 20, 11, 6),
+                Color.argb(170, 227, 185, 78), 1, 999));
+        back.setClickable(true); back.setForeground(ripple());
+        back.setOnClickListener(v -> showPlaylists());
+        FrameLayout.LayoutParams backLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        backLp.gravity = Gravity.TOP | Gravity.START;
+        backLp.setMargins(dp(14), dp(14), dp(14), dp(14));
+        banner.addView(back, backLp);
+        TextView banName = tv(cp.title, 24, Color.WHITE, true);
+        banName.setMaxLines(1); banName.setEllipsize(TextUtils.TruncateAt.END);
+        banName.setShadowLayer(dp(4), 0, dp(2), Color.BLACK);
+        FrameLayout.LayoutParams bnLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bnLp.gravity = Gravity.BOTTOM;
+        bnLp.setMargins(dp(18), dp(14), dp(18), dp(14));
+        banner.addView(banName, bnLp);
+        col.addView(banner);
+        // header: avatar + name + actions
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout avatarBox = new FrameLayout(this);
+        avatarBox.setBackground(rounded(GOLD, GOLD, 0, 999));
+        clipRounded(avatarBox, 999);
+        ImageView avatar = new ImageView(this);
+        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        avatarBox.addView(avatar, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        TextView initial = tv(cp.title.isEmpty() ? "؟" : cp.title.substring(0, 1), 30, ON_GOLD, true);
+        initial.setGravity(Gravity.CENTER);
+        avatarBox.addView(initial, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        String av = (avatarUrl != null && !avatarUrl.isEmpty()) ? avatarUrl
+                : prefs.getString("chan_avatar_" + cid, "");
+        if (!av.isEmpty()) { initial.setVisibility(View.GONE); loadAvatar(avatar, av); }
+        LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(dp(78), dp(78));
+        avLp.setMarginEnd(dp(14)); head.addView(avatarBox, avLp);
+        LinearLayout headTexts = new LinearLayout(this);
+        headTexts.setOrientation(LinearLayout.VERTICAL);
+        headTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        TextView name = tv(cp.title, 25, TEXT, true);
+        name.setMaxLines(2); name.setEllipsize(TextUtils.TruncateAt.END);
+        headTexts.addView(name);
+        TextView sub = tv("قناة يوتيوب · " + cp.videos.size() + " فيديو هنا", 14, MUTED, false);
+        sub.setPadding(0, dp(4), 0, 0); headTexts.addView(sub);
+        head.addView(headTexts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        col.addView(head);
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout.LayoutParams actLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        actLp.topMargin = dp(16); actLp.bottomMargin = dp(16);
+        actions.setLayoutParams(actLp);
+        Button openYt = goldButton("افتح القناة في يوتيوب");
+        openYt.setOnClickListener(v -> openChannelInGreenTuber(
+                "https://www.youtube.com/channel/" + cid));
+        actions.addView(openYt, new LinearLayout.LayoutParams(0, dp(50), 1.2f));
+        Button copyBtn = chipButton("انسخ اللينك");
+        LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(0, dp(50), 1f);
+        cpLp.setMarginStart(dp(10)); copyBtn.setLayoutParams(cpLp);
+        copyBtn.setOnClickListener(v -> copyText("https://www.youtube.com/channel/" + cid));
+        actions.addView(copyBtn);
+        col.addView(actions);
+        // tabs: videos / about
+        final LinearLayout gridWrap = new LinearLayout(this);
+        gridWrap.setOrientation(LinearLayout.VERTICAL);
+        gridWrap.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        final LinearLayout aboutCard = designedCard();
+        aboutCard.addView(cardHeader("user", "حول القناة", cp.title));
+        aboutCard.addView(statRow("play", "فيديوهات باينة هنا", "" + cp.videos.size()));
+        aboutCard.addView(divider());
+        aboutCard.addView(statRow("list", "قوائمك", playlists.size() + " قائمة"));
+        TextView aboutNote = tv("دي أحدث فيديوهات القناة جوّه التطبيق، دوس على أي فيديو عشان يشتغل هنا، ودوسة طويلة تحطه في أكمل لاحقًا.",
+                14.5f, MUTED, false);
+        aboutNote.setPadding(0, dp(12), 0, dp(2));
+        aboutCard.addView(aboutNote);
+        aboutCard.setVisibility(View.GONE);
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tabsLp.bottomMargin = dp(14); tabs.setLayoutParams(tabsLp);
+        final Button tabVideos = chipButton("الفيديوهات");
+        final Button tabAbout = chipButton("حول");
+        tabVideos.setBackground(goldGradient(999)); tabVideos.setTextColor(ON_GOLD);
+        tabVideos.setOnClickListener(v -> {
+            gridWrap.setVisibility(View.VISIBLE); aboutCard.setVisibility(View.GONE);
+            tabVideos.setBackground(goldGradient(999)); tabVideos.setTextColor(ON_GOLD);
+            tabAbout.setBackground(rounded(CARD, BORDER, 1, 999)); tabAbout.setTextColor(TEXT);
+        });
+        tabAbout.setOnClickListener(v -> {
+            gridWrap.setVisibility(View.GONE); aboutCard.setVisibility(View.VISIBLE);
+            tabAbout.setBackground(goldGradient(999)); tabAbout.setTextColor(ON_GOLD);
+            tabVideos.setBackground(rounded(CARD, BORDER, 1, 999)); tabVideos.setTextColor(TEXT);
+        });
+        tabs.addView(tabVideos, new LinearLayout.LayoutParams(0, dp(46), 1f));
+        LinearLayout.LayoutParams taLp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        taLp.setMarginStart(dp(10)); tabAbout.setLayoutParams(taLp);
+        tabs.addView(tabAbout);
+        col.addView(tabs);
+        col.addView(aboutCard);
+        // videos grid, two columns
+        LinearLayout row = null;
+        for (int i = 0; i < cp.videos.size(); i++) {
+            final Video v = cp.videos.get(i);
+            if (i % 2 == 0) {
+                row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rLp.bottomMargin = dp(12); row.setLayoutParams(rLp);
+                gridWrap.addView(row);
+            }
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            cell.setBackground(rounded(CARD, BORDER, 1, 20));
+            cell.setElevation(dp(3));
+            cell.setForeground(ripple()); cell.setClickable(true);
+            cell.setPadding(dp(10), dp(10), dp(10), dp(12));
+            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i % 2 != 0) cLp.setMarginStart(dp(12));
+            cell.setLayoutParams(cLp);
+            FrameLayout thumbWrap = new FrameLayout(this);
+            clipRounded(thumbWrap, 14);
+            ImageView thumb = new ImageView(this);
+            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            loadThumb(thumb, v.ytId);
+            thumbWrap.addView(thumb, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            if (v.durationSecs > 0) {
+                TextView dur = tv(fmtDur(v.durationSecs), 12, Color.WHITE, true);
+                dur.setPadding(dp(8), dp(3), dp(8), dp(3));
+                dur.setBackground(rounded(Color.argb(170, 10, 5, 2),
+                        Color.argb(170, 10, 5, 2), 0, 999));
+                FrameLayout.LayoutParams dLp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                dLp.gravity = Gravity.BOTTOM | Gravity.END;
+                dLp.setMargins(dp(8), dp(8), dp(8), dp(8));
+                thumbWrap.addView(dur, dLp);
+            }
+            cell.addView(thumbWrap, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(96)));
+            TextView t = tv(v.title, 15, TEXT, true);
+            t.setMaxLines(2); t.setEllipsize(TextUtils.TruncateAt.END);
+            t.setPadding(0, dp(9), 0, dp(4));
+            cell.addView(t);
+            TextView meta = tv(isWatchLater(v) ? "في أكمل لاحقًا" : cp.title, 12.5f, GOLD, false);
+            meta.setMaxLines(1); meta.setEllipsize(TextUtils.TruncateAt.END);
+            cell.addView(meta);
+            cell.setOnClickListener(view -> showPlayer(cp, v));
+            cell.setOnLongClickListener(view -> {
+                toggleWatchLater(v);
+                showChannelPage(cp, cid, avatarUrl);
+                return true;
+            });
+            row.addView(cell);
+        }
+        if (row != null && cp.videos.size() % 2 != 0) {
+            View sp = new View(this);
+            LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(0, dp(1), 1f);
+            sLp.setMarginStart(dp(12)); sp.setLayoutParams(sLp);
+            row.addView(sp);
+        }
+        col.addView(gridWrap);
+        TextView ver = tv("مهام يوتيوب · نسخة 7.4", 12, MUTED, false);
+        ver.setGravity(Gravity.CENTER);
+        ver.setPadding(0, dp(8), 0, dp(6));
+        col.addView(ver);
+        setScreen(withBottomNav(scroll(col), 0));
     }
 
     // ---------- audio-only mode (v2.9 single-player redesign) ----------
@@ -8724,7 +9160,7 @@ public class MainActivity extends Activity {
         heroTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         heroTexts.setPadding(dp(14), 0, 0, 0);
         heroTexts.addView(tv("تسجيل دخول يوتيوب", 24, GOLD, true));
-        heroTexts.addView(tv("مهام يوتيوب · نسخة 7.3", 13, MUTED, false));
+        heroTexts.addView(tv("مهام يوتيوب · نسخة 7.4", 13, MUTED, false));
         hero.addView(heroTexts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
