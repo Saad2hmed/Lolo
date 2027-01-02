@@ -595,7 +595,7 @@ public class MainActivity extends Activity {
         loading.setGravity(Gravity.CENTER);
         loading.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         col.addView(loading);
-        TextView ver = tv("نسخة 9.7", 13, GOLD, true);
+        TextView ver = tv("نسخة 9.8", 13, GOLD, true);
         ver.setGravity(Gravity.CENTER);
         ver.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         ver.setPadding(0, dp(34), 0, 0);
@@ -2863,21 +2863,21 @@ public class MainActivity extends Activity {
         prog.setGravity(Gravity.CENTER_VERTICAL);
         prog.setBackground(gradientHero());
         prog.setElevation(dp(12));
-        prog.setPadding(dp(18), dp(18), dp(18), dp(18));
+        prog.setPadding(dp(15), dp(15), dp(15), dp(15));
         LinearLayout.LayoutParams progLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         progLp.bottomMargin = dp(14); prog.setLayoutParams(progLp);
         FrameLayout ringWrap = new FrameLayout(this);
         RingView ring = new RingView(pct, "من هدفك");
-        ringWrap.addView(ring, new FrameLayout.LayoutParams(dp(110), dp(110)));
+        ringWrap.addView(ring, new FrameLayout.LayoutParams(dp(94), dp(94)));
         TextView ringSub = centerTv("أنجزت " + Math.min(todayDone, target)
                 + " من " + target, 12.5f, MUTED, false);
         FrameLayout.LayoutParams rsLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rsLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
         rsLp.bottomMargin = dp(14); ringWrap.addView(ringSub, rsLp);
-        LinearLayout.LayoutParams rwLp = new LinearLayout.LayoutParams(dp(110), dp(110));
-        rwLp.setMarginEnd(dp(16)); prog.addView(ringWrap, rwLp);
+        LinearLayout.LayoutParams rwLp = new LinearLayout.LayoutParams(dp(94), dp(94));
+        rwLp.setMarginEnd(dp(13)); prog.addView(ringWrap, rwLp);
         LinearLayout progTexts = new LinearLayout(this);
         progTexts.setOrientation(LinearLayout.VERTICAL);
         progTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -2894,11 +2894,11 @@ public class MainActivity extends Activity {
         String watchVal = watchMins >= 60
                 ? String.format(Locale.US, "%.1f", watchMins / 60f)
                 : "" + watchMins;
-        String watchLab = watchMins >= 60 ? "ساعات مشاهدة" : "دقيقة مشاهدة";
+        String watchLab = watchMins >= 60 ? "ساعة مشاهدة" : "دقيقة مشاهدة";
         String[][] stats = {
                 {"clock", watchVal, watchLab},
                 {"flame", "" + displayStreak(), "يوم سلسلة"},
-                {"check", Math.min(todayDone, target) + "/" + target, "مهام منجزة"}};
+                {"check", Math.min(todayDone, target) + "/" + target, "منجزة"}};
         LinearLayout statsRow = new LinearLayout(this);
         statsRow.setOrientation(LinearLayout.HORIZONTAL);
         statsRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -2946,7 +2946,7 @@ public class MainActivity extends Activity {
         week.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         week.setBackground(rounded(CARD, BORDER, 1, 22));
         week.setElevation(dp(6));
-        week.setPadding(dp(12), dp(14), dp(12), dp(12));
+        week.setPadding(dp(8), dp(13), dp(8), dp(11));
         LinearLayout.LayoutParams weekLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         weekLp.bottomMargin = dp(18); week.setLayoutParams(weekLp);
@@ -2978,7 +2978,7 @@ public class MainActivity extends Activity {
                         ViewGroup.LayoutParams.MATCH_PARENT);
                 numLp.gravity = Gravity.CENTER; circ.addView(num, numLp);
             }
-            LinearLayout.LayoutParams circLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+            LinearLayout.LayoutParams circLp = new LinearLayout.LayoutParams(dp(39), dp(39));
             circLp.gravity = Gravity.CENTER_HORIZONTAL;
             cell.addView(circ, circLp);
             TextView dnLab = centerTv(isToday ? "النهاردة"
@@ -3649,14 +3649,14 @@ public class MainActivity extends Activity {
             banner.setGravity(Gravity.CENTER_VERTICAL);
             banner.setBackground(gradientHero());
             banner.setElevation(dp(6));
-            banner.setPadding(dp(18), dp(16), dp(18), dp(16));
+            banner.setPadding(dp(15), dp(14), dp(15), dp(14));
             LinearLayout.LayoutParams bnLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             bnLp.bottomMargin = dp(16); banner.setLayoutParams(bnLp);
-            FrameLayout bnBadge = iconBadge("calendar", 46, 24, GOLD, CHIP_BG, 999);
-            LinearLayout.LayoutParams bbLp = new LinearLayout.LayoutParams(dp(46), dp(46));
-            bbLp.setMarginEnd(dp(12)); banner.addView(bnBadge, bbLp);
+            FrameLayout bnBadge = iconBadge("calendar", 40, 21, GOLD, CHIP_BG, 999);
+            LinearLayout.LayoutParams bbLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+            bbLp.setMarginEnd(dp(10)); banner.addView(bnBadge, bbLp);
             LinearLayout bnTexts = new LinearLayout(this);
             bnTexts.setOrientation(LinearLayout.VERTICAL);
             bnTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -3666,8 +3666,8 @@ public class MainActivity extends Activity {
             bnSub.setPadding(0, dp(3), 0, 0); bnTexts.addView(bnSub);
             banner.addView(bnTexts, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView bnBtn = metaPill("عرض التقرير ‹", true);
-            bnBtn.setPadding(dp(16), dp(11), dp(16), dp(11));
+            TextView bnBtn = metaPill("عرضه", true);
+            bnBtn.setPadding(dp(14), dp(10), dp(14), dp(10));
             banner.addView(bnBtn);
             banner.setClickable(true); banner.setForeground(ripple());
             banner.setOnClickListener(v -> { statsMonthlyOpen = true; showStats(); });
@@ -3845,9 +3845,9 @@ public class MainActivity extends Activity {
         crownCirc.setBackground(rounded(CHIP_BG, GOLD, 2, 999));
         crownCirc.setElevation(dp(8));
         IconView crown = new IconView("crown", GOLD);
-        FrameLayout.LayoutParams crownLp = new FrameLayout.LayoutParams(dp(52), dp(52));
+        FrameLayout.LayoutParams crownLp = new FrameLayout.LayoutParams(dp(44), dp(44));
         crownLp.gravity = Gravity.CENTER; crownCirc.addView(crown, crownLp);
-        medal.addView(crownCirc, new LinearLayout.LayoutParams(dp(96), dp(96)));
+        medal.addView(crownCirc, new LinearLayout.LayoutParams(dp(82), dp(82)));
         TextView ribbon = centerTv("" + earned, 17, ON_GOLD, true);
         ribbon.setPadding(dp(26), dp(4), dp(26), dp(4));
         ribbon.setBackground(goldGradient(8));
@@ -3900,10 +3900,10 @@ public class MainActivity extends Activity {
 
         // 3 stat cards (mockup): badges / points / real percent
         String[][] kpis = {
-                {"trophy", "" + earned, "شارة مفتوحة"},
+                {"trophy", "" + earned, "شارة"},
                 {"flame", "" + displayStreak(),
                         "يوم سلسلة"},
-                {"target", pct + "%", "نسبة إنجازك الكلية"}};
+                {"target", pct + "%", "نسبة إنجازك"}};
         LinearLayout kpiRow = new LinearLayout(this);
         kpiRow.setOrientation(LinearLayout.HORIZONTAL);
         kpiRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -3913,29 +3913,24 @@ public class MainActivity extends Activity {
         kpiRowLp.bottomMargin = dp(14); kpiRow.setLayoutParams(kpiRowLp);
         for (int i = 0; i < kpis.length; i++) {
             LinearLayout cell = new LinearLayout(this);
-            cell.setOrientation(LinearLayout.HORIZONTAL);
+            // v9.8: icon above value/label (beside-icon squeezed text)
+            cell.setOrientation(LinearLayout.VERTICAL);
             cell.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-            cell.setGravity(Gravity.CENTER_VERTICAL);
             cell.setBackground(rounded(CARD, BORDER, 1, 18));
             cell.setElevation(dp(5));
-            cell.setPadding(dp(12), dp(13), dp(12), dp(13));
+            cell.setPadding(dp(10), dp(12), dp(10), dp(11));
             FrameLayout circ = iconBadge(kpis[i][0], 42, 23,
                     i == 1 ? ON_GOLD : GOLD, CHIP_BG, 999);
             if (i == 1) circ.setBackground(goldGradient(999));
-            LinearLayout.LayoutParams circLp = new LinearLayout.LayoutParams(dp(48), dp(48));
-            circLp.setMarginEnd(dp(9)); cell.addView(circ, circLp);
-            LinearLayout texts = new LinearLayout(this);
-            texts.setOrientation(LinearLayout.VERTICAL);
-            texts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            LinearLayout.LayoutParams circLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+            cell.addView(circ, circLp);
             TextView val = tv(kpis[i][1], 21, TEXT, true);
             val.setIncludeFontPadding(false);
-            texts.addView(val);
-            TextView lab = tv(kpis[i][2], 11.5f, MUTED, false);
-            lab.setMaxLines(2); lab.setEllipsize(TextUtils.TruncateAt.END);
-            lab.setPadding(0, dp(3), 0, 0);
-            texts.addView(lab);
-            cell.addView(texts, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            val.setPadding(0, dp(7), 0, dp(2));
+            cell.addView(val);
+            TextView lab = tv(kpis[i][2], 12, MUTED, false);
+            lab.setMaxLines(1); lab.setEllipsize(TextUtils.TruncateAt.END);
+            cell.addView(lab);
             LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             if (i > 0) cLp.setMarginStart(dp(10));
@@ -4086,9 +4081,9 @@ public class MainActivity extends Activity {
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             bannerLp.topMargin = dp(6); bannerLp.bottomMargin = dp(14);
             banner.setLayoutParams(bannerLp);
-            FrameLayout circ = iconBadge(next[0], 64, 32, GOLD, CHIP_BG, 999);
-            LinearLayout.LayoutParams circLp = new LinearLayout.LayoutParams(dp(64), dp(64));
-            circLp.setMarginEnd(dp(14)); banner.addView(circ, circLp);
+            FrameLayout circ = iconBadge(next[0], 50, 26, GOLD, CHIP_BG, 999);
+            LinearLayout.LayoutParams circLp = new LinearLayout.LayoutParams(dp(50), dp(50));
+            circLp.setMarginEnd(dp(11)); banner.addView(circ, circLp);
             LinearLayout texts = new LinearLayout(this);
             texts.setOrientation(LinearLayout.VERTICAL);
             texts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -4106,8 +4101,8 @@ public class MainActivity extends Activity {
                     12.5f, GOLD, true));
             banner.addView(texts, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView follow = centerTv("متابعة  ‹", 14.5f, ON_GOLD, true);
-            follow.setPadding(dp(18), dp(12), dp(18), dp(12));
+            TextView follow = centerTv("متابعة", 14.5f, ON_GOLD, true);
+            follow.setPadding(dp(14), dp(10), dp(14), dp(10));
             follow.setBackground(goldGradient(999));
             follow.setElevation(dp(6));
             follow.setForeground(ripple()); follow.setClickable(true);
@@ -4182,10 +4177,10 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         scLp.bottomMargin = dp(14); streakCard.setLayoutParams(scLp);
-        FrameLayout flameCirc = iconBadge("flame", 62, 34, ON_GOLD, GOLD, 999);
+        FrameLayout flameCirc = iconBadge("flame", 50, 28, ON_GOLD, GOLD, 999);
         flameCirc.setBackground(goldGradient(999));
-        LinearLayout.LayoutParams fcLp = new LinearLayout.LayoutParams(dp(62), dp(62));
-        fcLp.setMarginEnd(dp(14)); streakCard.addView(flameCirc, fcLp);
+        LinearLayout.LayoutParams fcLp = new LinearLayout.LayoutParams(dp(50), dp(50));
+        fcLp.setMarginEnd(dp(11)); streakCard.addView(flameCirc, fcLp);
         LinearLayout streakTexts = new LinearLayout(this);
         streakTexts.setOrientation(LinearLayout.VERTICAL);
         streakTexts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -4214,8 +4209,8 @@ public class MainActivity extends Activity {
         streakTexts.addView(dots);
         streakCard.addView(streakTexts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView keep = centerTv("حافظ على السلسلة  ‹", 13.5f, GOLD, true);
-        keep.setPadding(dp(14), dp(10), dp(14), dp(10));
+        TextView keep = centerTv("حافظ عليها", 13.5f, GOLD, true);
+        keep.setPadding(dp(12), dp(9), dp(12), dp(9));
         keep.setBackground(rounded(CHIP_BG, GOLD, 1, 999));
         keep.setForeground(ripple()); keep.setClickable(true);
         keep.setContentDescription("افتح هدفي اليومي");
@@ -4240,7 +4235,7 @@ public class MainActivity extends Activity {
         calCard.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         calCard.setBackground(rounded(CARD, BORDER, 1, 24));
         calCard.setElevation(dp(7));
-        calCard.setPadding(dp(16), dp(16), dp(16), dp(14));
+        calCard.setPadding(dp(12), dp(15), dp(12), dp(13));
         LinearLayout.LayoutParams calLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -4348,7 +4343,7 @@ public class MainActivity extends Activity {
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT);
                     numLp.gravity = Gravity.CENTER; circ.addView(num, numLp);
-                    LinearLayout.LayoutParams circLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+                    LinearLayout.LayoutParams circLp = new LinearLayout.LayoutParams(dp(41), dp(41));
                     circLp.gravity = Gravity.CENTER_HORIZONTAL;
                     cell.addView(circ, circLp);
                     View dot = new View(this);
@@ -5891,14 +5886,14 @@ public class MainActivity extends Activity {
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        FrameLayout badge = iconBadge("crown", 52, 28, ON_GOLD, GOLD, 999);
+        FrameLayout badge = iconBadge("crown", 44, 24, ON_GOLD, GOLD, 999);
         badge.setBackground(goldGradient(999));
-        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(52), dp(52));
-        bLp.setMarginEnd(dp(14)); head.addView(badge, bLp);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        bLp.setMarginEnd(dp(11)); head.addView(badge, bLp);
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        texts.addView(tv("مستواك " + levelOf() + " · " + levelName(), 20, TEXT, true));
+        texts.addView(tv("مستواك " + levelOf() + " · " + levelName(), 19, TEXT, true));
         TextView sub = tv("كل فيديو تخلصه بـ10 نقاط، وكل يوم سلسلة بـ5",
                 13.5f, MUTED, false);
         sub.setPadding(0, dp(3), 0, 0); texts.addView(sub);
@@ -6635,10 +6630,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tabsLp.bottomMargin = dp(14); tabs.setLayoutParams(tabsLp);
-        TextView periodLabel = centerTv(statsPeriodLabel() + "  ⌄", 15, GOLD, true);
-        periodLabel.setPadding(dp(8), dp(10), dp(8), dp(10));
-        tabs.addView(periodLabel, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f));
+        // v9.8: no duplicate period label (it squeezed the 4 tabs)
         String[] tabNames = {"يوم", "أسبوع", "شهر", "سنة"};
         for (int i = 0; i < tabNames.length; i++) {
             final int pi = i;
@@ -6666,10 +6658,10 @@ public class MainActivity extends Activity {
         String[][] kpis = {
                 {"star", "نقاطي", String.format(Locale.US, "%,d", points),
                         "↑ +" + (periodDone * 10) + " نقطة", statsPeriodLabel()},
-                {"clock", "وقت مشاهدتك", watchValue,
-                        "الشهر ده: " + monthlyWatchText(), "وقت حقيقي جوّه التطبيق"},
-                {"check", "فيديوهات منجزة", "" + periodDone,
-                        "↑ من أصل " + done + " الكلي", statsPeriodLabel()}};
+                {"clock", "وقت المشاهدة", watchValue,
+                        "الشهر: " + monthlyWatchText(), "جوّه التطبيق"},
+                {"check", "منجزة", "" + periodDone,
+                        "↑ من أصل " + done, statsPeriodLabel()}};
         LinearLayout kpiRow = new LinearLayout(this);
         kpiRow.setOrientation(LinearLayout.HORIZONTAL);
         kpiRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -6682,23 +6674,20 @@ public class MainActivity extends Activity {
             cell.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
             cell.setBackground(rounded(CARD, BORDER, 1, 20));
             cell.setElevation(dp(6));
-            cell.setPadding(dp(12), dp(13), dp(12), dp(12));
-            LinearLayout top = new LinearLayout(this);
-            top.setOrientation(LinearLayout.HORIZONTAL);
-            top.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-            top.setGravity(Gravity.CENTER_VERTICAL);
+            cell.setPadding(dp(10), dp(12), dp(10), dp(11));
+            // v9.8: icon above the label, label gets the full card
+            // width (beside a 48dp icon it wrapped letter-by-letter)
             FrameLayout circ = iconBadge(kpis[i][0], 38, 21,
                     i == 0 ? ON_GOLD : GOLD, i == 0 ? GOLD : CHIP_BG, 999);
             if (i == 0) circ.setBackground(goldGradient(999));
-            LinearLayout.LayoutParams circLp = new LinearLayout.LayoutParams(dp(48), dp(48));
-            circLp.setMarginEnd(dp(8)); circ.setLayoutParams(circLp);
-            top.addView(circ);
-            TextView lab = tv(kpis[i][1], 13.5f, MUTED, true);
-            lab.setMaxLines(2);
-            top.addView(lab, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            cell.addView(top);
-            TextView val = tv(kpis[i][2], 25, TEXT, true);
+            LinearLayout.LayoutParams circLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+            circ.setLayoutParams(circLp);
+            cell.addView(circ);
+            TextView lab = tv(kpis[i][1], 13, MUTED, true);
+            lab.setMaxLines(1); lab.setEllipsize(TextUtils.TruncateAt.END);
+            lab.setPadding(0, dp(7), 0, 0);
+            cell.addView(lab);
+            TextView val = tv(kpis[i][2], 23, TEXT, true);
             val.setMaxLines(1); val.setEllipsize(TextUtils.TruncateAt.END);
             val.setIncludeFontPadding(false);
             val.setPadding(0, dp(9), 0, dp(3));
@@ -6720,14 +6709,16 @@ public class MainActivity extends Activity {
 
         // --- mockup middle: تقدم المهام (donut) + هدف الأسبوع side by side ---
         LinearLayout mid = new LinearLayout(this);
-        mid.setOrientation(LinearLayout.HORIZONTAL);
+        // v9.8: stacked full-width (side-by-side squeezed the legend
+        // into vertical letters and the goal title into two lines)
+        mid.setOrientation(LinearLayout.VERTICAL);
         mid.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         LinearLayout.LayoutParams midLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         midLp.bottomMargin = dp(14); mid.setLayoutParams(midLp);
 
         LinearLayout progCard = statsMockCard();
-        LinearLayout.LayoutParams progLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f);
+        LinearLayout.LayoutParams progLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         progLp.bottomMargin = 0; progCard.setLayoutParams(progLp);
         LinearLayout progHead = new LinearLayout(this);
         progHead.setOrientation(LinearLayout.HORIZONTAL);
@@ -6754,7 +6745,7 @@ public class MainActivity extends Activity {
         progBodyLp.topMargin = dp(8); progBody.setLayoutParams(progBodyLp);
         RingView ring = new RingView(pct);
         LinearLayout.LayoutParams ringLp = new LinearLayout.LayoutParams(dp(104), dp(104));
-        ringLp.setMarginEnd(dp(12)); progBody.addView(ring, ringLp);
+        ringLp.setMarginEnd(dp(16)); progBody.addView(ring, ringLp);
         LinearLayout legend = new LinearLayout(this);
         legend.setOrientation(LinearLayout.VERTICAL);
         legend.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -6787,8 +6778,9 @@ public class MainActivity extends Activity {
         mid.addView(progCard);
 
         LinearLayout goalCard2 = statsMockCard();
-        LinearLayout.LayoutParams goalLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        goalLp.bottomMargin = 0; goalLp.setMarginStart(dp(12));
+        LinearLayout.LayoutParams goalLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        goalLp.bottomMargin = 0; goalLp.topMargin = dp(12);
         goalCard2.setLayoutParams(goalLp);
         goalCard2.setForeground(ripple()); goalCard2.setClickable(true);
         goalCard2.setOnClickListener(v -> new AlertDialog.Builder(this)
@@ -6801,19 +6793,19 @@ public class MainActivity extends Activity {
         goalHead.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         goalHead.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout trophy = iconBadge("trophy", 38, 22, GOLD, CHIP_BG, 999);
-        LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+        LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(dp(42), dp(42));
         trLp.setMarginEnd(dp(9)); trophy.setLayoutParams(trLp);
         goalHead.addView(trophy);
         goalHead.addView(tv("هدف الأسبوع", 17, TEXT, true));
         goalCard2.addView(goalHead);
-        TextView goalBig = centerTv(Math.min(challenge, 5) + " / 5", 36, TEXT, true);
-        goalBig.setPadding(0, dp(16), 0, dp(4));
+        TextView goalBig = centerTv(Math.min(challenge, 5) + " / 5", 32, TEXT, true);
+        goalBig.setPadding(0, dp(10), 0, dp(2));
         goalCard2.addView(goalBig);
         goalCard2.addView(centerTv("فيديوهات الأسبوع", 13.5f, MUTED, false));
         ProgressBar goalBar = goldBar(5, Math.min(challenge, 5));
         LinearLayout.LayoutParams gbLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
-        gbLp.topMargin = dp(16); gbLp.bottomMargin = dp(10);
+        gbLp.topMargin = dp(12); gbLp.bottomMargin = dp(8);
         goalBar.setLayoutParams(gbLp);
         goalCard2.addView(goalBar);
         goalCard2.addView(centerTv(challenge >= 5 ? "كسبت تحدي الأسبوع"
@@ -6992,7 +6984,7 @@ public class MainActivity extends Activity {
             cell.setElevation(got ? dp(9) : dp(4));
             cell.setPadding(dp(6), dp(14), dp(6), dp(12));
             if (!got) cell.setAlpha(0.78f);
-            FrameLayout circ = iconBadge(got ? b[0] : "lock", 50, 26,
+            FrameLayout circ = iconBadge(got ? b[0] : "lock", 44, 23,
                     got ? ON_GOLD : GOLD, got ? GOLD : CHIP_BG, 999);
             if (got) circ.setBackground(goldGradient(999));
             cell.addView(circ);
@@ -7042,13 +7034,10 @@ public class MainActivity extends Activity {
         bannerTexts.addView(bannerSub);
         banner.addView(bannerTexts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        IconView bannerIcon = new IconView("chart", GOLD);
-        LinearLayout.LayoutParams biLp = new LinearLayout.LayoutParams(dp(48), dp(48));
-        biLp.setMarginStart(dp(10)); biLp.setMarginEnd(dp(12));
-        banner.addView(bannerIcon, biLp);
+        // v9.8: banner icon removed (it squeezed the title)
         TextView reportBtn = centerTv(statsReportOpen ? "اقفل التقرير" : "عرض التقرير ‹",
                 14, ON_GOLD, true);
-        reportBtn.setPadding(dp(16), dp(11), dp(16), dp(11));
+        reportBtn.setPadding(dp(13), dp(10), dp(13), dp(10));
         reportBtn.setBackground(goldGradient(999));
         reportBtn.setElevation(dp(6));
         reportBtn.setForeground(ripple()); reportBtn.setClickable(true);
@@ -7751,7 +7740,7 @@ public class MainActivity extends Activity {
         footName.setIncludeFontPadding(false);
         footName.setPadding(0, dp(7), 0, dp(3));
         col.addView(footName);
-        TextView footVer = tv("الإصدار 9.7", 11.5f, MUTED, false);
+        TextView footVer = tv("الإصدار 9.8", 11.5f, MUTED, false);
         footVer.setGravity(Gravity.CENTER);
         footVer.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         footVer.setIncludeFontPadding(false);
